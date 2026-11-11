@@ -1,0 +1,18 @@
+﻿<Project>
+  <PropertyGroup>
+    <Version>0.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+
+    <AssemblyTitle>TS3 Plugin</AssemblyTitle>
+    <Product>TS3 - Exports TeamSpeak 3 information</Product>
+    <Description>SimHub plugin for TeamSpeak3 Client, exposing SimHub properties of who is talking etc.</Description>
+    <Company>mattno</Company>
+    <Copyright>Copyright © 2026</Copyright>
+
+    <NeutralLanguage>en</NeutralLanguage>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+  </PropertyGroup>
+</Project>
