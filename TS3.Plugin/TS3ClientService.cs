@@ -1,182 +1,15 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Security.RightsManagement;
 
 namespace mattno.plugins.ts3.TeamSpeakIntegration
 {
-    public class T3Channel
-    {
-        public int ChannelId { get; set; }
-    }
-
-    public class TS3User
-    {
-        public int ChannelId { get; set; }
-        public int ClientId { get; set; }
-        public string Nickname { get; set; } = string.Empty;
-        public bool IsTalking { get; set; }
-        public bool IsMyself { get; set; }
-    }
-
-    public class TS3Result
-    {
-        public virtual bool Success => true;
-
-        /// <summary>
-        /// Contains only response lines with actual payload data (error line stripped).
-        /// </summary>
-        public List<string> Data { get; } = new List<string>();
-
-        public bool TryGetString(string key, out string value)
-        {
-            value = null;
-            foreach (var line in Data)
-            {
-                var kv = ParseKeyValuePairs(line);
-                if (kv.TryGetValue(key, out var strValue))
-                {
-                    value = strValue;
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        public bool TryGetInt(string key, out int value)
-        {
-            value = 0;
-            foreach (var line in Data)
-            {
-                var kv = ParseKeyValuePairs(line);
-                if (kv.TryGetInt(key, out value))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        protected Dictionary<string, string> ParseKeyValuePairs(string raw)
-        {
-            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var parts = raw.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-
-            foreach (var part in parts)
-            {
-                var split = part.Split(new[] { '=' }, 2);
-                string key = split[0];
-                string val = split.Length == 2 ? Unescape(split[1]) : string.Empty;
-
-                dict[key] = val;
-            }
-
-            return dict;
-        }
-
-        public static string Unescape(string input)
-        {
-            if (string.IsNullOrEmpty(input) || input.IndexOf('\\') < 0) return input;
-
-            return input
-                .Replace(@"\s", " ")
-                .Replace(@"\/", "/")
-                .Replace(@"\p", "|")
-                .Replace(@"\a", "\a")
-                .Replace(@"\b", "\b")
-                .Replace(@"\f", "\f")
-                .Replace(@"\n", "\n")
-                .Replace(@"\r", "\r")
-                .Replace(@"\t", "\t")
-                .Replace(@"\v", "\v")
-                .Replace(@"\\", @"\");
-        }
-    }
-
-    public class TS3CommandResult : TS3Result
-    {
-        public string Command { get; set; }
-        public string StopLine { get; set; }
-        
-        public int ErrorId { get; set; }
-        public string ErrorMsg { get; set; } = string.Empty;
-        public override bool Success => ErrorId == 0;
-
-        internal void Done(string resultLine)
-        {
-            Data.Add(resultLine);
-            var kv = ParseKeyValuePairs(resultLine);
-            if (kv.TryGetInt("id", out var id))
-                ErrorId = id;
-
-            if (kv.TryGetValue("msg", out var msg))
-                ErrorMsg = msg;
-        }
-
-        public void EnsureSuccess()
-        {
-            if (!Success)
-            {
-                throw new TS3CommandException(Command, ErrorId, ErrorMsg);
-            }
-        }
-
-        /// <summary>
-        /// Collects all entries from the result data that contain the specified keys and returns them as a list of tuples, together with the full key-value dictionary for each entry.
-        /// </summary>
-        /// <param name="items">The keys to search for in each entry.</param>
-        /// <returns>A list of tuples containing the values of the specified keys and the full key-value dictionary for each entry.</returns>
-        internal List<Tuple<int, int, Dictionary<string, string>>> CollectAll(params String[] items)
-        {
-             var list = new List<Tuple<int, int, Dictionary<string,string>>>();
-            foreach (var line in Data)
-            {
-                var entries = line.Split('|');
-                foreach (var entry in entries)
-                {
-                    var kv = ParseKeyValuePairs(entry);
-                    if (kv.TryGetInt(items[0], out var val1) && kv.TryGetInt(items[1], out var val2))
-                    {
-                        list.Add(new Tuple<int, int, Dictionary<string, string>>(val1, val2, kv));
-                    }
-                }
-            }
-            return list;
-        }
-    }
-
-    public class TS3CommandException : Exception
-    {
-        public string Command { get; }
-        public int ErrorId { get; }
-        public string ErrorMsg { get; }
-
-        public TS3CommandException(string command, int errorId, string errorMsg)
-            : base($"TS3 command '{command}' failed with error {errorId}: {errorMsg}")
-        {
-            Command = command;
-            ErrorId = errorId;
-            ErrorMsg = errorMsg;
-        }
-    }
-
-    public class TS3NotificationResult : TS3Result
-    {
-        public TS3NotificationResult(string rawline)
-        {
-            var firstSpace = rawline.IndexOf(' ');
-            Notification = firstSpace > 0 ? rawline.Substring(0, firstSpace) : rawline;
-
-            Data.Add(rawline);
-        }
-
-        public string Notification { get; private set; }
-    }
 
     public class TS3ClientService : IDisposable
     {
@@ -193,10 +26,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private StreamReader _reader;
         private StreamWriter _writer;
         private CancellationTokenSource _cancellationSource;
-        private TS3CommandResult _commandResult;
+        
+        private TS3Command _currentCommand;
 
-        private readonly SemaphoreSlim _startLock =
-            new SemaphoreSlim(1, 1);
+        private readonly SemaphoreSlim _startLock = new SemaphoreSlim(1, 1);
 
         public TS3ClientService()
         {
@@ -259,7 +92,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                             _writer = new StreamWriter(stream) { AutoFlush = true, NewLine = "\n" };
 
                             var readLoop = ReadLoopAsync(sessionToken, sessionCts);
-                            var notificationLoop = ReadNotificationsLoopAsync(sessionToken);
 
                             var handshakeReply = await ExecuteCommandAsync(null, sessionToken, "selected ");
                             SchandlerId = handshakeReply.TryGetInt("schandlerid", out var schandlerId) ? schandlerId : -1;
@@ -290,11 +122,16 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                                 }
                                 TS3Log.Info($"{nameof(StartAsync)} - Event handlers registered.");
 
+
                                 await SyncCurrentStateAsync(sessionToken);
+
+                                var notificationLoop = ReadNotificationsLoopAsync(sessionToken);
+
+
 
                                 sessionWasConnected = true;
 
-                                await Task.WhenAny(readLoop, notificationLoop);
+                                await Task.WhenAll(readLoop, notificationLoop);
                             }
                         }
                         catch (OperationCanceledException)
@@ -430,10 +267,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             var clientlistResult = await ExecuteCommandAsync("clientlist -voice -away", token);
             if (clientlistResult.Success)
             {
-                var allClients = clientlistResult.CollectAll("clid", "cid");
+                var allClients = clientlistResult.CollectAll(
+                    ("clid", TS3ValueType.Int),
+                    ("cid", TS3ValueType.Int));
                 foreach (var client in allClients) {
-                    var clid = client.Item1;
-                    var cid = client.Item2;
+                    var clid = (int)client.Values["clid"];
+                    var cid = (int)client.Values["cid"];
                     if (cid == MyChannelId)
                     {
                         activeChannelClids.Add(clid);
@@ -441,10 +280,11 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         user.ChannelId = cid;
                         user.IsMyself = (clid == MyClientId);
 
-                        if (client.Item3.TryGetValue("client_nickname", out var nick))
+                        if (client.RawValues.TryGetValue("client_nickname", out var nick))
                             user.Nickname = nick;
-                        if (client.Item3.TryGetInt("client_flag_talking", out var talk))
-                            user.IsTalking = (talk == 1);
+                        if (client.RawValues.TryGetValue("client_flag_talking", out var talk) &&
+                            int.TryParse(talk, NumberStyles.Integer, CultureInfo.InvariantCulture, out var talking))
+                            user.IsTalking = talking == 1;
                     }
                 }
 
@@ -484,24 +324,36 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     {
                         _notifications.Push(new TS3NotificationResult(line));
                     }
-                    else if (_commandResult != null && !string.IsNullOrEmpty(_commandResult.StopLine))
+                    else if (_currentCommand != null && !string.IsNullOrEmpty(_currentCommand.StopLine))
                     {
-                        if (line.StartsWith(_commandResult.StopLine, StringComparison.OrdinalIgnoreCase))
+                        if (line.StartsWith(_currentCommand.StopLine, StringComparison.OrdinalIgnoreCase))
                         {
-                            _commandResult.Done(line);
-                            _commandReply.Push(_commandResult);
+                            _commandReply.Push(_currentCommand.Done(line));
 
                         }
-                        else _commandResult.Data.Add(line);
+                        else _currentCommand.AddResultLine(line);
                     }
                     else { 
                         TS3Log.Warn($"{nameof(ReadLoopAsync)} - Received unexpected line: {line} - No ongoing command");
                     }
                 }
             }
+
+            catch (OperationCanceledException)
+            {
+                // Normal session shutdown.
+            }
+            catch (ObjectDisposedException) when (token.IsCancellationRequested)
+            {
+                // Normal shutdown after the connection was disposed.
+            }
+            catch (IOException) when (token.IsCancellationRequested)
+            {
+                // Normal shutdown after the connection was closed.
+            }
             catch (Exception ex)
             {
-                TS3Log.Warn($"{nameof(ReadLoopAsync)} - ReadLoop crashed: {ex.Message}");
+                TS3Log.Warn($"{nameof(ReadLoopAsync)} - Read loop failed: {ex.Message}");
             }
             finally
             {
@@ -518,7 +370,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     var notificationResult = await _notifications.PopAsync(token);
                     if (notificationResult == null)
                     {
-                        TS3Log.Warn($"{nameof(TS3ClientService)} - Notification queue returned null.");
+                        TS3Log.Warn($"{nameof(ReadNotificationsLoopAsync)} - Notification queue returned null.");
                         break;
                     }
 
@@ -530,7 +382,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         }
                         else
                         {
-                            TS3Log.Warn($"Unhandled notification: {notificationResult.Notification}");
+                            TS3Log.Warn($"{nameof(ReadNotificationsLoopAsync)} - Unhandled notification: {notificationResult.Notification}");
                         }
                     }
                     catch (OperationCanceledException)
@@ -539,7 +391,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     }
                     catch (Exception ex)
                     {
-                        TS3Log.Error($"Error processing notification: {string.Join("\n", notificationResult.Data)}", ex);
+                        TS3Log.Error($"{nameof(ReadNotificationsLoopAsync)} - Error processing notification: {notificationResult}", ex);
                     }
                 }
             }
@@ -558,7 +410,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
             if (status.Equals("disconnected", StringComparison.OrdinalIgnoreCase))
             {
-                TS3Log.Info($"{nameof(TS3ClientService)} - Disconnected from TeamSpeak server.");
+                TS3Log.Info($"{nameof(HandleConnectStatusChangeAsync)} - Disconnected from TeamSpeak server.");
 
                 MyClientId = -1;
                 MyChannelId = -1;
@@ -569,12 +421,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
             if (status.Equals("connection_established", StringComparison.OrdinalIgnoreCase))
             {
-                TS3Log.Info($"{nameof(TS3ClientService)} - Connected to TeamSpeak server.");
+                TS3Log.Info($"{nameof(HandleConnectStatusChangeAsync)} - Connected to TeamSpeak server.");
                 await SyncCurrentStateAsync(token);
                 return;
             }
 
-            TS3Log.Warn($"{nameof(TS3ClientService)} - Unhandled connection status: {status}");
+            TS3Log.Warn($"{nameof(HandleConnectStatusChangeAsync)} - Unhandled connection status: {status}");
         }
 
         private async Task HandleClientMovedAsync(TS3NotificationResult notificationResult, CancellationToken token)
@@ -640,6 +492,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 user.Nickname = nickname;
             }
+
             if (notificationResult.TryGetInt("client_flag_talking", out var talking))
             {
                 user.IsTalking = talking == 1;
@@ -677,7 +530,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private async Task<TS3CommandResult> ExecuteCommandAsync(
             string command,
             CancellationToken token,
-            string waitForStartOfLine = "error ",
+            string stopLine = "error ",
             int timeoutMs = 5_000_000)
         {
             using (var timeoutCts = new CancellationTokenSource(timeoutMs))
@@ -687,10 +540,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 await _commandLock.WaitAsync(cmdToken);
                 try
                 {
-                    _commandResult = new TS3CommandResult
+                    _currentCommand = new TS3Command
                     {
                         Command = command,
-                        StopLine = waitForStartOfLine
+                        StopLine = stopLine
                     };
 
                     if (!string.IsNullOrWhiteSpace(command))
@@ -700,17 +553,15 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     }
 
                     var result = await _commandReply.PopAsync(cmdToken);
-
                     if (!result.Success)
                     {
                         TS3Log.Debug($"Command '{command}' failed with error #{result.ErrorId}: '{result.ErrorMsg}'");
                     }
-
                     return result;
                 }
                 finally
                 {
-                    _commandResult = null;
+                    _currentCommand = null;
                     _commandLock.Release();
                 }
             }
