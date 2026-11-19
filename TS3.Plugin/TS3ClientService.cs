@@ -7,7 +7,6 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Shapes;
 
 namespace mattno.plugins.ts3.TeamSpeakIntegration
 {
@@ -628,7 +627,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private Task HandleClientEnterViewAsync(TS3NotificationResult notificationResult, CancellationToken token)
         {
             if (!notificationResult.TryGetInt("clid", out var clientId) ||
-                !notificationResult.TryGetInt("ctid", out var targetChannelId) ||
+                (!notificationResult.TryGetInt("ctid", out var targetChannelId) &&
+                 !notificationResult.TryGetInt("ctargetid", out targetChannelId)) ||
                 targetChannelId != Current.MyChannelId)
             {
                 return Task.CompletedTask;
@@ -654,7 +654,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         {
             if (notificationResult.TryGetInt("clid", out var clientId))
             {
-                // cfid in case we just want 
                 if (Users.TryRemove(clientId, out var leavingUser))
                 {
                     if (!leavingUser.IsMyself)
