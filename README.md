@@ -60,6 +60,10 @@ The plugin registers the following properties under the `TS3SimHubPlugin` catego
 | `ChannelUsers` | `string` | Newline-separated (`\n`) list of all nicknames in your channel. |
 | `ActiveSpeakers` | `string` | Newline-separated (`\n`) list of nicknames currently talking in the channel (excluding incoming whispers). |
 | `ActiveWhispers` | `string` | Newline-separated (`\n`) list of nicknames currently whispering to you. |
+| `IsUserAlertActive` | `bool` | `true` for 4 seconds when a user joins or leaves your channel, then reverts to `false`. Useful for binding container visibility and animations in Dash Studio. |
+| `LastUserAlertText` | `string` | Formatted event banner text (e.g., `"John joined"` or `"John left"`). |
+| `LastUserAlertType` | `string` | Event type: `"JOIN"` or `"LEAVE"`. Useful for color-coding join/leave banners. |
+| `LastUserAlertName` | `string` | Nickname of the user who joined or left your channel. |
 
 ---
 
@@ -69,11 +73,8 @@ You can bind SimHub actions, alerts, or LED profiles to these events:
 
 | Event Name | Trigger Condition |
 | :--- | :--- |
-| `OnConnected` | Plugin successfully connects and establishes a session with TeamSpeak. |
-| `OnDisconnected` | Connection to TeamSpeak is closed or lost. |
-| `OnChannelJoined` | Local user enters a channel. |
-| `OnChannelLeft` | Local user leaves a channel. |
-| `OnChannelChanged` | Local user switches to a different channel. |
+| `OnUserJoined` | Another user joins your channel. |
+| `OnUserLeft` | Another user leaves your channel. |
 
 ---
 

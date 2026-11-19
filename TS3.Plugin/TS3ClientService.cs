@@ -56,13 +56,23 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         }
     }
 
-    public sealed class TS3ClientStateChangedEventArgs : EventArgs
+    public enum TS3UserEventType
     {
-        public TS3ClientState State { get; }
+        Joined,
+        Left
+    }
 
-        public TS3ClientStateChangedEventArgs(TS3ClientState state)
+    public sealed class TS3UserEventArgs : EventArgs
+    {
+        public int ClientId { get; }
+        public string Nickname { get; }
+        public TS3UserEventType EventType { get; }
+
+        public TS3UserEventArgs(int clientId, string nickname, TS3UserEventType eventType)
         {
-            State = state;
+            ClientId = clientId;
+            Nickname = nickname;
+            EventType = eventType;
         }
     }
 
@@ -88,7 +98,17 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private TS3Command _currentCommand;
         internal TS3ClientState Current { get; } = new TS3ClientState();
 
-        public event EventHandler<TS3ClientStateChangedEventArgs> StateChanged;
+        public event EventHandler<TS3UserEventArgs> UserEvent;
+
+        private void OnUserJoined(int clientId, string nickname)
+        {
+            UserEvent?.Invoke(this, new TS3UserEventArgs(clientId, nickname, TS3UserEventType.Joined));
+        }
+
+        private void OnUserLeft(int clientId, string nickname)
+        {
+            UserEvent?.Invoke(this, new TS3UserEventArgs(clientId, nickname, TS3UserEventType.Left));
+        }
 
         public TS3ClientService()
         {
@@ -101,11 +121,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 { "notifytalkstatuschange", HandleTalkStatusChangeAsync },
                 { "notifyserveredited", HandleServerEditedAsync }
             };
-        }
-
-        private void UpdateClientStateChanged()
-        {
-            StateChanged?.Invoke(this, new TS3ClientStateChangedEventArgs(Current));
         }
 
         public ConcurrentDictionary<int, TS3User> Users { get; } = new ConcurrentDictionary<int, TS3User>();
@@ -582,16 +597,38 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 });
 
                 user.IsMyself = clientId == Current.MyClientId;
+
+                if (string.IsNullOrEmpty(user.Nickname))
+                {
+                    var nickResult = await ExecuteCommandAsync($"clientvariable clid={clientId} client_nickname", token);
+                    if (nickResult.Success && nickResult.TryGetString("client_nickname", out var nick))
+                    {
+                        user.Nickname = nick;
+                    }
+                }
+
+                if (!user.IsMyself)
+                {
+                    var displayName = !string.IsNullOrWhiteSpace(user.Nickname) ? user.Nickname : $"Client #{clientId}";
+                    OnUserJoined(clientId, displayName);
+                }
                 return;
             }
 
-            Users.TryRemove(clientId, out _);
+            if (Users.TryRemove(clientId, out var leavingUser))
+            {
+                if (!leavingUser.IsMyself)
+                {
+                    var displayName = !string.IsNullOrWhiteSpace(leavingUser.Nickname) ? leavingUser.Nickname : $"Client #{clientId}";
+                    OnUserLeft(clientId, displayName);
+                }
+            }
         }
 
         private Task HandleClientEnterViewAsync(TS3NotificationResult notificationResult, CancellationToken token)
         {
             if (!notificationResult.TryGetInt("clid", out var clientId) ||
-                !notificationResult.TryGetInt("ctargetid", out var targetChannelId) ||
+                !notificationResult.TryGetInt("ctid", out var targetChannelId) ||
                 targetChannelId != Current.MyChannelId)
             {
                 return Task.CompletedTask;
@@ -604,6 +641,11 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             user.IsMyself = clientId == Current.MyClientId;
             user.Nickname = notificationResult.TryGetString("client_nickname", out var nickname) ? nickname : string.Empty;
 
+            if (!user.IsMyself)
+            {
+                var displayName = !string.IsNullOrWhiteSpace(user.Nickname) ? user.Nickname : $"Client #{clientId}";
+                OnUserJoined(clientId, displayName);
+            }
 
             return Task.CompletedTask;
         }
@@ -612,7 +654,15 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         {
             if (notificationResult.TryGetInt("clid", out var clientId))
             {
-                Users.TryRemove(clientId, out _);
+                // cfid in case we just want 
+                if (Users.TryRemove(clientId, out var leavingUser))
+                {
+                    if (!leavingUser.IsMyself)
+                    {
+                        var displayName = !string.IsNullOrWhiteSpace(leavingUser.Nickname) ? leavingUser.Nickname : $"Client #{clientId}";
+                        OnUserLeft(clientId, displayName);
+                    }
+                }
                 if (clientId == Current.MyClientId)
                 {
                     Current.MyChannelId = -1;

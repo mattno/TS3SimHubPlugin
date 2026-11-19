@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace mattno.plugins.ts3.TeamSpeakIntegration
 {
@@ -13,10 +14,23 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
     [PluginAuthor("mattno (c) 2026")]
     public class TS3SimHubPlugin : IPlugin, IWPFSettings
     {
+        private static string mic = "🎤";
+
         public TS3PluginSettings Settings;
         public PluginManager PluginManager { get; set; }
 
         private TS3ClientService _ts3Service;
+
+        private string _lastUserAlertText = string.Empty;
+        private string _lastUserAlertType = string.Empty;
+        private string _lastUserAlertName = string.Empty;
+        private bool _isUserAlertActive = false;
+        private readonly object _alertLock = new object();
+        private CancellationTokenSource _alertTimerCts;
+        private readonly List<string> _currentBatchNames = new List<string>();
+        private TS3UserEventType? _currentBatchType = null;
+        private DateTime _lastJoinEventTime = DateTime.MinValue;
+        private DateTime _lastLeaveEventTime = DateTime.MinValue;
 
 
         public void Init(PluginManager pluginManager)
@@ -25,9 +39,9 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             Settings = this.ReadCommonSettings("TS3Settings", () => new TS3PluginSettings());
 
             _ts3Service = new TS3ClientService();
+            _ts3Service.UserEvent += HandleUserEvent;
 
             // Register connection & channel properties
-
             this.AttachDelegate("Host", () => _ts3Service?.Current.Host ?? string.Empty);
             this.AttachDelegate("Connected", () => _ts3Service?.Current.Connected ?? false);
             this.AttachDelegate("Authenticated", () => _ts3Service?.Current.Authenticated ?? false);
@@ -37,23 +51,125 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             // Register talk & user properties
             this.AttachDelegate("ChannelUsers", () => string.Join("\n", _ts3Service?.Users.Values.Select(u => u.Nickname) ?? Enumerable.Empty<string>()));
             this.AttachDelegate("ActiveSpeakers", () => string.Join("\n", _ts3Service?.Users.Values.Where(u => u.IsTalking
-                && !u.IsReceivedWhisper).Select(u => u.Nickname) ?? Enumerable.Empty<string>()));
+                && !u.IsReceivedWhisper).Select(u => mic + u.Nickname) ?? Enumerable.Empty<string>()));
             this.AttachDelegate("ActiveWhispers", () => string.Join("\n", _ts3Service?.Users.Values.Where(u => u.IsTalking
-                && u.IsReceivedWhisper).Select(u => u.Nickname) ?? Enumerable.Empty<string>()));
+                && u.IsReceivedWhisper).Select(u => mic + u.Nickname) ?? Enumerable.Empty<string>()));
+
+            // Register user alert & animation properties
+            this.AttachDelegate("IsUserAlertActive", () => _isUserAlertActive);
+            this.AttachDelegate("LastUserAlertText", () => _lastUserAlertText);
+            this.AttachDelegate("LastUserAlertType", () => _lastUserAlertType);
+            this.AttachDelegate("LastUserAlertName", () => _lastUserAlertName);
 
             // Register SimHub Events for triggers/alerts
-            this.AddEvent("OnConnected"); // Triggered when the plugin connects to the TeamSpeak server
-            this.AddEvent("OnDisconnected"); // Triggered when the plugin disconnects from the TeamSpeak server
-            this.AddEvent("OnChannelJoined"); // Triggered when the user joins a channel
-            this.AddEvent("OnChannelLeft"); // Triggered when the user leaves a channel
-            this.AddEvent("OnChannelChanged"); // Triggered when the user switches channels
+            this.AddEvent("OnUserJoined"); // Triggered when another user joins your channel
+            this.AddEvent("OnUserLeft"); // Triggered when another user leaves your channel
 
             _ = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
         }
 
+        private void HandleUserEvent(object sender, TS3UserEventArgs e)
+        {
+            var nickname = !string.IsNullOrWhiteSpace(e.Nickname) ? e.Nickname : $"Client #{e.ClientId}";
+
+            lock (_alertLock)
+            {
+                // If an alert of the same type is already active, aggregate the names into the current batch
+                if (_isUserAlertActive && _currentBatchType == e.EventType)
+                {
+                    if (!_currentBatchNames.Contains(nickname))
+                    {
+                        _currentBatchNames.Add(nickname);
+                    }
+                }
+                else
+                {
+                    _currentBatchNames.Clear();
+                    _currentBatchNames.Add(nickname);
+                    _currentBatchType = e.EventType;
+                }
+
+                _lastUserAlertName = string.Join(", ", _currentBatchNames);
+                _lastUserAlertType = e.EventType == TS3UserEventType.Joined ? "JOIN" : "LEAVE";
+                _lastUserAlertText = FormatBatchMessage(_currentBatchNames, e.EventType);
+                _isUserAlertActive = true;
+
+                // Reset the 4-second display timer so the aggregated message stays on screen
+                _alertTimerCts?.Cancel();
+                _alertTimerCts?.Dispose();
+                _alertTimerCts = new CancellationTokenSource();
+                var token = _alertTimerCts.Token;
+
+                Task.Delay(4000, token).ContinueWith(t =>
+                {
+                    if (!t.IsCanceled)
+                    {
+                        lock (_alertLock)
+                        {
+                            _isUserAlertActive = false;
+                            _currentBatchNames.Clear();
+                            _currentBatchType = null;
+                        }
+                    }
+                }, TaskScheduler.Default);
+            }
+
+            // Debounce SimHub event triggers so rapid bursts don't spam audio/LED notifications
+            var now = DateTime.UtcNow;
+            if (e.EventType == TS3UserEventType.Joined)
+            {
+                if ((now - _lastJoinEventTime).TotalMilliseconds > 500)
+                {
+                    _lastJoinEventTime = now;
+                    this.TriggerEvent("OnUserJoined");
+                }
+            }
+            else
+            {
+                if ((now - _lastLeaveEventTime).TotalMilliseconds > 500)
+                {
+                    _lastLeaveEventTime = now;
+                    this.TriggerEvent("OnUserLeft");
+                }
+            }
+        }
+
+        private static string FormatBatchMessage(List<string> names, TS3UserEventType type)
+        {
+            var verb = type == TS3UserEventType.Joined ? "joined" : "left";
+            if (names == null || names.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            if (names.Count == 1)
+            {
+                return $"{names[0]} {verb}";
+            }
+
+            if (names.Count == 2)
+            {
+                return $"{names[0]} & {names[1]} {verb}";
+            }
+
+            if (names.Count == 3)
+            {
+                return $"{names[0]}, {names[1]} & {names[2]} {verb}";
+            }
+
+            return $"{names[0]}, {names[1]} and {names.Count - 2} others {verb}";
+        }
 
         public void End(PluginManager pluginManager)
         {
+            lock (_alertLock)
+            {
+                _alertTimerCts?.Cancel();
+                _alertTimerCts?.Dispose();
+                _alertTimerCts = null;
+                _currentBatchNames.Clear();
+                _currentBatchType = null;
+            }
             _ts3Service?.Dispose();
         }
 
