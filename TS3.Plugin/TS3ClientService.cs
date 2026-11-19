@@ -7,9 +7,64 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Shapes;
 
 namespace mattno.plugins.ts3.TeamSpeakIntegration
 {
+
+    public sealed class TS3ClientState
+    {
+        public string Host { get; internal set; }
+        public bool Connected { get; internal set; }
+        public int SchandlerId { get; internal set; }
+        public bool Authenticated { get; internal set; }
+
+        public string ServerName { get; internal set; }
+
+        public int MyClientId { get; internal set; }
+        public int MyChannelId { get; internal set; }
+        public string MyChannelName { get; internal set; }
+
+        public TS3ClientState()
+        {
+            Disconnect(); // Initialize to disconnected state
+        }
+
+        internal void Disconnect()
+        {
+            Host = string.Empty;
+            Connected = false;
+            Authenticated = false;
+            SchandlerId = -1;
+            DisconnectFromServer();
+        }
+
+        internal void DisconnectFromServer() {
+            DisconnectFromChannel();
+            ServerName = string.Empty;
+        }
+
+        /// <summary>
+        ///    Disconnected from any channel
+        /// </summary>
+        /// <returns></returns>
+        internal void DisconnectFromChannel()
+        {
+            MyClientId = -1;
+            MyChannelId = -1;
+            MyChannelName = string.Empty;
+        }
+    }
+
+    public sealed class TS3ClientStateChangedEventArgs : EventArgs
+    {
+        public TS3ClientState State { get; }
+
+        public TS3ClientStateChangedEventArgs(TS3ClientState state)
+        {
+            State = state;
+        }
+    }
 
     public class TS3ClientService : IDisposable
     {
@@ -17,7 +72,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
 
         private readonly Random _random = new Random();
+
+        private readonly SemaphoreSlim _startLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _commandLock = new SemaphoreSlim(1, 1);
+
         private readonly AsyncQueue<TS3CommandResult> _commandReply = new AsyncQueue<TS3CommandResult>();
         private readonly AsyncQueue<TS3NotificationResult> _notifications = new AsyncQueue<TS3NotificationResult>();
         private readonly Dictionary<string, Func<TS3NotificationResult, CancellationToken, Task>> _notificationHandlers;
@@ -26,10 +84,11 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private StreamReader _reader;
         private StreamWriter _writer;
         private CancellationTokenSource _cancellationSource;
-        
-        private TS3Command _currentCommand;
 
-        private readonly SemaphoreSlim _startLock = new SemaphoreSlim(1, 1);
+        private TS3Command _currentCommand;
+        internal TS3ClientState Current { get; } = new TS3ClientState();
+
+        public event EventHandler<TS3ClientStateChangedEventArgs> StateChanged;
 
         public TS3ClientService()
         {
@@ -39,32 +98,29 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 { "notifyclientmoved", HandleClientMovedAsync },
                 { "notifycliententerview", HandleClientEnterViewAsync },
                 { "notifyclientleftview", HandleClientLeftViewAsync },
-                { "notifytalkstatuschange", HandleTalkStatusChangeAsync }
+                { "notifytalkstatuschange", HandleTalkStatusChangeAsync },
+                { "notifyserveredited", HandleServerEditedAsync }
             };
         }
 
-        public bool IsConnected => _client != null && _client.IsStillConnected();
-        public bool IsInChannel => IsConnected && MyChannelId > 0;
+        private void UpdateClientStateChanged()
+        {
+            StateChanged?.Invoke(this, new TS3ClientStateChangedEventArgs(Current));
+        }
 
-        public int SchandlerId { get; private set; } = -1;
-        public int MyClientId { get; private set; } = -1;
-        public int MyChannelId { get; private set; } = -1;
-
-        public string CurrentChannelName =>
-            MyChannelId > 0 && Channels.TryGetValue(MyChannelId, out var channelName)
-                ? channelName
-                : string.Empty;
-
-        public ConcurrentDictionary<int, string> Channels { get; } = new ConcurrentDictionary<int, string>();
         public ConcurrentDictionary<int, TS3User> Users { get; } = new ConcurrentDictionary<int, TS3User>();
 
         public async Task StartAsync(string host, int port, string apiKey)
         {
-            await _startLock.WaitAsync();
-
+            if (!await _startLock.WaitAsync(1000))
+            {
+                TS3Log.Warn($"{nameof(StartAsync)} - Already starting or already running. Ignoring duplicate start request.");
+                return;
+            }
             try
             {
                 Stop();
+                Current.Host = host ?? string.Empty;
                 _cancellationSource = new CancellationTokenSource();
 
                 var token = _cancellationSource.Token;
@@ -86,6 +142,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
                             await _client.ConnectAsync(host, port);
                             TS3Log.Info($"{nameof(StartAsync)} - Connected to {host}:{port}");
+                            Current.Connected = true;
+
 
                             var stream = _client.GetStream();
                             _reader = new StreamReader(stream);
@@ -94,45 +152,29 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                             var readLoop = ReadLoopAsync(sessionToken, sessionCts);
 
                             var handshakeReply = await ExecuteCommandAsync(null, sessionToken, "selected ");
-                            SchandlerId = handshakeReply.TryGetInt("schandlerid", out var schandlerId) ? schandlerId : -1;
+                            if (!handshakeReply.Success)
+                            {
+                                TS3Log.Error($"{nameof(StartAsync)} - Handshake failed.  Retrying in {{retryDelay.TotalSeconds:0.#}}s...\"");
+                                break;
+                            }
+                            Current.SchandlerId = handshakeReply.TryGetInt("schandlerid", out var schandlerId) ? schandlerId : -1;
 
                             var authReply = await ExecuteCommandAsync($"auth apikey={apiKey}", sessionToken);
                             if (!authReply.Success)
                             {
-                                TS3Log.Warn($"{nameof(StartAsync)} - Authentication failed (Error #{authReply.ErrorId}: '{authReply.ErrorMsg}'). Retrying in {retryDelay.TotalSeconds:0.#}s...");
+                                Current.Authenticated = false;
+                                TS3Log.Error($"{nameof(StartAsync)} - Authentication failed (Error #{authReply.ErrorId}: '{authReply.ErrorMsg}'). Please ensure configuring settings accordingly. Retrying in {retryDelay.TotalSeconds:0.#}s...");
+                                break;
                             }
-                            else
-                            {
-                                foreach (var eventName in _notificationHandlers.Keys)
-                                {
-                                    var notificationResult = await ExecuteCommandAsync(
-                                        $"clientnotifyregister schandlerid={SchandlerId} event={eventName}",
-                                        sessionToken);
+                            Current.Authenticated = true;
 
-                                    if (notificationResult.Success)
-                                    {
-                                        TS3Log.Info($"{nameof(StartAsync)} - Registered for event: {eventName}");
-                                    }
-                                    else
-                                    {
-                                        TS3Log.Warn(
-                                            $"{nameof(StartAsync)} - Failed to register for event: {eventName}. " +
-                                            $"Error #{notificationResult.ErrorId}: '{notificationResult.ErrorMsg}'");
-                                    }
-                                }
-                                TS3Log.Info($"{nameof(StartAsync)} - Event handlers registered.");
+                            await SetupNotificationsAsync(sessionToken);
+                            await SyncCurrentStateAsync(sessionToken);
+                            var notificationLoop = ReadNotificationsLoopAsync(sessionToken);
+                            sessionWasConnected = true;
 
-
-                                await SyncCurrentStateAsync(sessionToken);
-
-                                var notificationLoop = ReadNotificationsLoopAsync(sessionToken);
-
-
-
-                                sessionWasConnected = true;
-
-                                await Task.WhenAll(readLoop, notificationLoop);
-                            }
+                            var keepAliveLoop = KeepAliveReadLoopAsync(sessionToken);
+                            await Task.WhenAll(readLoop, notificationLoop, keepAliveLoop);
                         }
                         catch (OperationCanceledException)
                         {
@@ -141,7 +183,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         catch (Exception ex) when (ex is SocketException || ex.InnerException is SocketException)
                         {
                             var sockEx = (ex as SocketException) ?? (ex.InnerException as SocketException);
-                            TS3Log.Warn($"{nameof(StartAsync)} - Could not connect to {host}:{port} ({sockEx.SocketErrorCode}). Retrying in {retryDelay.TotalSeconds:0.#}s...");
+                            TS3Log.Debug($"{nameof(StartAsync)} - Could not connect to {host}:{port} ({sockEx.SocketErrorCode}). Retrying in {retryDelay.TotalSeconds:0.#}s...");
                         }
                         catch (Exception ex)
                         {
@@ -185,8 +227,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             finally
             {
                 _startLock.Release();
+                TS3Log.Info($"{nameof(StartAsync)} - Start lock released - i.e service stopped.");
             }
         }
+
 
         public void Stop()
         {
@@ -220,34 +264,78 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             try { _client?.Close(); } catch { }
             _client = null;
 
+
             Users.Clear();
-            Channels.Clear();
 
             _commandReply.Clear();
             _notifications.Clear();
+
+            Current.Disconnect();
         }
+
+
+        private async Task SetupNotificationsAsync(CancellationToken token)
+        {
+            var numberOfEvents = 0;
+            foreach (var eventName in _notificationHandlers.Keys)
+            {
+                var notificationResult = await ExecuteCommandAsync(
+                    $"clientnotifyregister schandlerid={Current.SchandlerId} event={eventName}",
+                    token);
+
+                if (notificationResult.Success)
+                {
+                    numberOfEvents++;
+                    TS3Log.Debug($"{nameof(SetupNotificationsAsync)} - Registered for event: {eventName}");
+                }
+                else
+                {
+                    TS3Log.Warn(
+                        $"{nameof(SetupNotificationsAsync)} - Failed to register for event: {eventName}. " +
+                        $"Error #{notificationResult.ErrorId}: '{notificationResult.ErrorMsg}'");
+                }
+            }
+            TS3Log.Info($"{nameof(SetupNotificationsAsync)} - {numberOfEvents} event handlers registered.");
+        }
+
+
+
 
         /// <summary>
         /// Retrieves our identity and synchronizes channel and user lists.
         /// </summary>
         private async Task SyncCurrentStateAsync(CancellationToken token)
         {
+            await RefreshServerInfoAsync(token);
+
             var whoamiResult = await ExecuteCommandAsync("whoami", token);
             if (!whoamiResult.Success)
             {
                 return;
             }
 
-            if (whoamiResult.TryGetInt("clid", out var clid))
-                MyClientId = clid;
-            if (whoamiResult.TryGetInt("cid", out var cid))
-                MyChannelId = cid;
+            Current.MyClientId = whoamiResult.TryGetInt("clid", out var clientId) ? clientId : -1;
+            Current.MyChannelId = whoamiResult.TryGetInt("cid", out var channelId) ? channelId : -1;
 
-            if (MyChannelId > 0)
+            if (Current.MyChannelId > 0)
             {
                 await RefreshChannelAndUsersAsync(token);
             }
         }
+
+        private async Task RefreshServerInfoAsync(CancellationToken token)
+        {
+            var serverInfoResult = await ExecuteCommandAsync(
+                "servervariable virtualserver_name virtualserver_port",
+                token);
+            if (!serverInfoResult.Success)
+            {
+                return;
+            }
+            Current.ServerName = (serverInfoResult.TryGetString("virtualserver_name", out var serverName) ? serverName : string.Empty)
+                + ":" + (serverInfoResult.TryGetInt("virtualserver_port", out var serverPort) ? serverPort : -1);
+        }
+
 
         /// <summary>
         /// Updates channel name and builds the list of users in the current channel.
@@ -255,10 +343,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private async Task RefreshChannelAndUsersAsync(CancellationToken token)
         {
             // Fetch channel name
-            var chanResult = await ExecuteCommandAsync($"channelvariable cid={MyChannelId} channel_name", token);
-            if (chanResult.Success && chanResult.TryGetString("channel_name", out var cName))
+            var chanResult = await ExecuteCommandAsync($"channelvariable cid={Current.MyChannelId} channel_name", token);
+            if (chanResult.Success && chanResult.TryGetString("channel_name", out var channelName))
             {
-                Channels[MyChannelId] = cName;
+                Current.MyChannelName = channelName;
             }
 
             var activeChannelClids = new HashSet<int>();
@@ -267,24 +355,21 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             var clientlistResult = await ExecuteCommandAsync("clientlist -voice -away", token);
             if (clientlistResult.Success)
             {
-                var allClients = clientlistResult.CollectAll(
-                    ("clid", TS3ValueType.Int),
-                    ("cid", TS3ValueType.Int));
-                foreach (var client in allClients) {
+                var allClients = clientlistResult.CollectAll(("clid", TS3ValueType.Int), ("cid", TS3ValueType.Int));
+                foreach (var client in allClients)
+                {
                     var clid = (int)client.Values["clid"];
                     var cid = (int)client.Values["cid"];
-                    if (cid == MyChannelId)
+                    if (cid == Current.MyChannelId)
                     {
                         activeChannelClids.Add(clid);
-                        var user = Users.GetOrAdd(clid, id => new TS3User { ClientId = id });
-                        user.ChannelId = cid;
-                        user.IsMyself = (clid == MyClientId);
-
-                        if (client.RawValues.TryGetValue("client_nickname", out var nick))
-                            user.Nickname = nick;
-                        if (client.RawValues.TryGetValue("client_flag_talking", out var talk) &&
-                            int.TryParse(talk, NumberStyles.Integer, CultureInfo.InvariantCulture, out var talking))
-                            user.IsTalking = talking == 1;
+                        var user = Users.GetOrAdd(clid, id => new TS3User
+                        {
+                            ClientId = id,
+                            IsMyself = (clid == Current.MyClientId),
+                            Nickname = client.RawValues.TryGetValue("client_nickname", out var nick) ? nick : string.Empty,
+                            IsTalking = client.RawValues.TryGetInt("client_flag_talking", out var talking) && talking == 1
+                        });
                     }
                 }
 
@@ -296,9 +381,43 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         Users.TryRemove(existingClid, out _);
                     }
                 }
-                TS3Log.Info($"Channel updated: '{CurrentChannelName}' ({MyChannelId}) having {Users.Count} clients.");
+                TS3Log.Debug($"Channel updated: '{Current.MyChannelName}' ({Current.MyChannelId}) having {Users.Count} clients.");
             }
         }
+
+
+        private async Task KeepAliveReadLoopAsync(CancellationToken token)
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    var result = await ExecuteCommandAsync("currentschandlerid", token, "error ", 3000);
+                    if (!result.Success)
+                    {
+                        TS3Log.Warn($"{nameof(KeepAliveReadLoopAsync)} - Keep-alive command failed: Error #{result.ErrorId}: '{result.ErrorMsg}'");
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    TS3Log.Warn($"{nameof(KeepAliveReadLoopAsync)} - Keep-alive command failed: {ex.Message}");
+                }
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(30), token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+            TS3Log.Info($"{nameof(KeepAliveReadLoopAsync)} - Loop ended.");
+        }
+
 
         private async Task ReadLoopAsync(CancellationToken token, CancellationTokenSource sessionCts)
         {
@@ -309,7 +428,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     var line = await _reader.ReadLineAsync();
                     if (line == null)
                     {
-                        TS3Log.Warn($"{nameof(ReadLoopAsync)} - TeamSpeak socket closed by remote host.");
+                        TS3Log.Info($"{nameof(ReadLoopAsync)} - TeamSpeak socket closed by remote host.");
                         break;
                     }
 
@@ -318,7 +437,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         continue;
                     }
 
-                    TS3Log.Info($"{nameof(ReadLoopAsync)} - < {line}");
+                    TS3Log.Info($"{nameof(ReadLoopAsync)} - << {line}");
 
                     if (line.StartsWith("notify", StringComparison.OrdinalIgnoreCase))
                     {
@@ -331,10 +450,14 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                             _commandReply.Push(_currentCommand.Done(line));
 
                         }
-                        else _currentCommand.AddResultLine(line);
+                        else
+                        {
+                            _currentCommand.AddResultLine(line);
+                        }
                     }
-                    else { 
-                        TS3Log.Warn($"{nameof(ReadLoopAsync)} - Received unexpected line: {line} - No ongoing command");
+                    else
+                    {
+                        TS3Log.Info($"{nameof(ReadLoopAsync)} - Received unexpected line: '{line} - No ongoing command");
                     }
                 }
             }
@@ -359,13 +482,15 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 sessionCts.Cancel();
             }
+
+            TS3Log.Info($"{nameof(ReadLoopAsync)} - Loop ended.");
         }
 
         private async Task ReadNotificationsLoopAsync(CancellationToken token)
         {
             try
             {
-                while (!token.IsCancellationRequested && IsConnected)
+                while (!token.IsCancellationRequested)
                 {
                     var notificationResult = await _notifications.PopAsync(token);
                     if (notificationResult == null)
@@ -374,24 +499,20 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         break;
                     }
 
-                    try
+                    if (_notificationHandlers.TryGetValue(notificationResult.Notification, out var handler))
                     {
-                        if (_notificationHandlers.TryGetValue(notificationResult.Notification, out var handler))
+                        try
                         {
                             await handler(notificationResult, token);
                         }
-                        else
+                        catch (Exception ex) when (!(ex is OperationCanceledException))
                         {
-                            TS3Log.Warn($"{nameof(ReadNotificationsLoopAsync)} - Unhandled notification: {notificationResult.Notification}");
+                            TS3Log.Error($"{nameof(ReadNotificationsLoopAsync)} - Error processing notification: {notificationResult}", ex);
                         }
                     }
-                    catch (OperationCanceledException)
+                    else
                     {
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        TS3Log.Error($"{nameof(ReadNotificationsLoopAsync)} - Error processing notification: {notificationResult}", ex);
+                        TS3Log.Warn($"{nameof(ReadNotificationsLoopAsync)} - No handler registered for notification: {notificationResult}");
                     }
                 }
             }
@@ -399,6 +520,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 // Normal shutdown when session cancels
             }
+            TS3Log.Info($"{nameof(ReadNotificationsLoopAsync)} - Loop ended.");
         }
 
         private async Task HandleConnectStatusChangeAsync(TS3NotificationResult notificationResult, CancellationToken token)
@@ -412,10 +534,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 TS3Log.Info($"{nameof(HandleConnectStatusChangeAsync)} - Disconnected from TeamSpeak server.");
 
-                MyClientId = -1;
-                MyChannelId = -1;
+                Current.DisconnectFromServer();
                 Users.Clear();
-                Channels.Clear();
                 return;
             }
 
@@ -426,7 +546,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 return;
             }
 
-            TS3Log.Warn($"{nameof(HandleConnectStatusChangeAsync)} - Unhandled connection status: {status}");
+            TS3Log.Debug($"{nameof(HandleConnectStatusChangeAsync)} - Unhandled connection status: {status}");
+        }
+
+        private async Task HandleServerEditedAsync(TS3NotificationResult notificationResult, CancellationToken token)
+        {
+            await RefreshServerInfoAsync(token);
         }
 
         private async Task HandleClientMovedAsync(TS3NotificationResult notificationResult, CancellationToken token)
@@ -437,33 +562,26 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 return;
             }
 
-            if (clientId == MyClientId)
+            if (clientId == Current.MyClientId)
             {
-                MyChannelId = targetChannelId;
+                Current.MyChannelId = targetChannelId;
                 Users.Clear();
 
-                if (MyChannelId > 0)
+                if (Current.MyChannelId > 0)
                 {
                     await RefreshChannelAndUsersAsync(token);
                 }
-                else
-                {
-                    Channels.Clear();
-                }
-
                 return;
             }
 
-            if (targetChannelId == MyChannelId)
+            if (targetChannelId == Current.MyChannelId)
             {
                 var user = Users.GetOrAdd(clientId, id => new TS3User
                 {
                     ClientId = id,
-                    ChannelId = targetChannelId
                 });
 
-                user.ChannelId = targetChannelId;
-                user.IsMyself = clientId == MyClientId;
+                user.IsMyself = clientId == Current.MyClientId;
                 return;
             }
 
@@ -474,7 +592,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         {
             if (!notificationResult.TryGetInt("clid", out var clientId) ||
                 !notificationResult.TryGetInt("ctargetid", out var targetChannelId) ||
-                targetChannelId != MyChannelId)
+                targetChannelId != Current.MyChannelId)
             {
                 return Task.CompletedTask;
             }
@@ -482,21 +600,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             var user = Users.GetOrAdd(clientId, id => new TS3User
             {
                 ClientId = id,
-                ChannelId = targetChannelId
             });
+            user.IsMyself = clientId == Current.MyClientId;
+            user.Nickname = notificationResult.TryGetString("client_nickname", out var nickname) ? nickname : string.Empty;
 
-            user.ChannelId = targetChannelId;
-            user.IsMyself = clientId == MyClientId;
-
-            if (notificationResult.TryGetString("client_nickname", out var nickname))
-            {
-                user.Nickname = nickname;
-            }
-
-            if (notificationResult.TryGetInt("client_flag_talking", out var talking))
-            {
-                user.IsTalking = talking == 1;
-            }
 
             return Task.CompletedTask;
         }
@@ -506,6 +613,11 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             if (notificationResult.TryGetInt("clid", out var clientId))
             {
                 Users.TryRemove(clientId, out _);
+                if (clientId == Current.MyClientId)
+                {
+                    Current.MyChannelId = -1;
+                    Current.MyChannelName = string.Empty;
+                }
             }
 
             return Task.CompletedTask;
@@ -514,7 +626,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private Task HandleTalkStatusChangeAsync(TS3NotificationResult notificationResult, CancellationToken token)
         {
             if (!notificationResult.TryGetInt("clid", out var clientId) ||
-                !notificationResult.TryGetInt("status", out var status))
+                !notificationResult.TryGetInt("status", out var status) ||
+                !notificationResult.TryGetInt("isreceivedwhisper", out var isReceivedWhisper))
             {
                 return Task.CompletedTask;
             }
@@ -522,6 +635,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             if (Users.TryGetValue(clientId, out var user))
             {
                 user.IsTalking = status == 1;
+                user.IsReceivedWhisper = isReceivedWhisper == 1;
             }
 
             return Task.CompletedTask;
@@ -531,15 +645,18 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             string command,
             CancellationToken token,
             string stopLine = "error ",
-            int timeoutMs = 5_000_000)
+            int timeoutMs = 5000)
         {
             using (var timeoutCts = new CancellationTokenSource(timeoutMs))
             using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, timeoutCts.Token))
             {
                 var cmdToken = linkedCts.Token;
-                await _commandLock.WaitAsync(cmdToken);
+                bool lockAcquired = false;
                 try
                 {
+                    await _commandLock.WaitAsync(cmdToken);
+                    lockAcquired = true;
+
                     _currentCommand = new TS3Command
                     {
                         Command = command,
@@ -548,23 +665,34 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
                     if (!string.IsNullOrWhiteSpace(command))
                     {
-                        TS3Log.Info($"{nameof(ExecuteCommandAsync)} - > " + command);
+                        TS3Log.Info($"{nameof(ExecuteCommandAsync)} - >> " + command);
                         await _writer.WriteLineAsync(command);
                     }
 
                     var result = await _commandReply.PopAsync(cmdToken);
                     if (!result.Success)
                     {
-                        TS3Log.Debug($"Command '{command}' failed with error #{result.ErrorId}: '{result.ErrorMsg}'");
+                        TS3Log.Debug($"{nameof(ExecuteCommandAsync)} - Command '{command}' failed with error #{result.ErrorId}: '{result.ErrorMsg}'");
                     }
                     return result;
                 }
+                catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !token.IsCancellationRequested)
+                {
+                    TS3Log.Warn($"{nameof(ExecuteCommandAsync)} - Command '{command}' timed out after {timeoutMs}ms.");
+                    var timeoutResult = new TS3CommandResult { Command = command };
+                    timeoutResult.Done("error id=-1 msg=command\\stimeout");
+                    return timeoutResult;
+                }
                 finally
                 {
-                    _currentCommand = null;
-                    _commandLock.Release();
+                    if (lockAcquired)
+                    {
+                        _currentCommand = null;
+                        _commandLock.Release();
+                    }
                 }
             }
         }
     }
+
 }

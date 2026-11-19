@@ -1,4 +1,7 @@
 using System;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -12,15 +15,26 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private readonly TextBox _portTextBox;
         private readonly PasswordBox _apiKeyBox;
         private readonly TextBlock _messageTextBlock;
+        private readonly TS3ClientService _service;
+        private readonly Ellipse _statusIcon;
+        private readonly TextBlock _statusTextBlock;
+        private readonly DispatcherTimer _statusTimer;
 
-        public TS3SettingsControl(TS3PluginSettings settings, Action<TS3PluginSettings> applySettings)
+        public TS3SettingsControl(
+            TS3PluginSettings settings,
+            TS3ClientService service,
+            Action<TS3PluginSettings> applySettings)
         {
             _settings = settings ?? new TS3PluginSettings();
+            _service = service ?? throw new ArgumentNullException(nameof(service));
             _applySettings = applySettings ?? throw new ArgumentNullException(nameof(applySettings));
 
             var grid = new Grid { Margin = new Thickness(12) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -51,12 +65,50 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             Grid.SetColumn(saveButton, 1);
             grid.Children.Add(saveButton);
 
+            var instructions = new TextBlock
+            {
+                Text = "TeamSpeak 3 ClientQuery setup:\n" +
+                       "1. Install the ClientQuery addon for the TeamSpeak 3 client.\n" +
+                       "2. In TeamSpeak 3, open Tools > Options > Addons, select ClientQuery, and click Settings.\n" +
+                       "3. Enable ClientQuery, configure its API key, and copy that key here.\n" +
+                       "4. Use the local ClientQuery host (usually 127.0.0.1) and port configured by the addon " +
+                       "(usually 25639). Do not use the TeamSpeak voice or ServerQuery port.\n" +
+                       "5. Click Save to connect.",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(4),
+                Foreground = System.Windows.Media.Brushes.Gray
+            };
+            Grid.SetRow(instructions, 4);
+            Grid.SetColumn(instructions, 1);
+            grid.Children.Add(instructions);
+
             _messageTextBlock = new TextBlock { Margin = new Thickness(4), Foreground = System.Windows.Media.Brushes.Gray };
-            Grid.SetRow(_messageTextBlock, 4);
+            Grid.SetRow(_messageTextBlock, 5);
             Grid.SetColumn(_messageTextBlock, 1);
             grid.Children.Add(_messageTextBlock);
 
+            AddLabel(grid, "Status", 6);
+            var statusPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4)
+            };
+            _statusIcon = new Ellipse { Width = 12, Height = 12, Margin = new Thickness(0, 0, 6, 0) };
+            _statusTextBlock = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+            statusPanel.Children.Add(_statusIcon);
+            statusPanel.Children.Add(_statusTextBlock);
+            Grid.SetRow(statusPanel, 6);
+            Grid.SetColumn(statusPanel, 1);
+            grid.Children.Add(statusPanel);
+
             Content = grid;
+
+            _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _statusTimer.Tick += StatusTimerTick;
+            Loaded += SettingsControlLoaded;
+            Unloaded += SettingsControlUnloaded;
+            UpdateStatus();
         }
 
         private static void AddLabel(Grid grid, string text, int row)
@@ -81,12 +133,14 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             if (!int.TryParse(_portTextBox.Text, out var port) || port < 1 || port > 65535)
             {
                 _messageTextBlock.Text = "Port must be between 1 and 65535.";
+                _messageTextBlock.Background = Brushes.Red;
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(_hostTextBox.Text))
             {
                 _messageTextBlock.Text = "Host is required.";
+                _messageTextBlock.Background = Brushes.Red;
                 return;
             }
 
@@ -94,7 +148,43 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             _settings.Port = port;
             _settings.ApiKey = _apiKeyBox.Password;
             _applySettings(_settings);
-            _messageTextBlock.Text = "Settings saved. Reconnecting...";
+            _messageTextBlock.Text = default;
+            _messageTextBlock.Background = default;
+        }
+
+        private void SettingsControlLoaded(object sender, RoutedEventArgs e)
+        {
+            _statusTimer.Start();
+            UpdateStatus();
+        }
+
+        private void SettingsControlUnloaded(object sender, RoutedEventArgs e)
+        {
+            _statusTimer.Stop();
+        }
+
+        private void StatusTimerTick(object sender, EventArgs e)
+        {
+            UpdateStatus();
+        }
+
+        private void UpdateStatus()
+        {
+            if (_service.Current.Connected && _service.Current.Authenticated)
+            {
+                _statusIcon.Fill = Brushes.LimeGreen;
+                _statusTextBlock.Text = "Connected and authenticated";
+            }
+            else if (_service.Current.Connected && !_service.Current.Authenticated)
+            {
+                _statusIcon.Fill = Brushes.Goldenrod;
+                _statusTextBlock.Text = "Connected but not authenticated (check API key)";
+            }
+            else
+            {
+                _statusIcon.Fill = Brushes.IndianRed;
+                _statusTextBlock.Text = "Disconnected (Teamspeak not running?)";
+            }
         }
     }
 }
