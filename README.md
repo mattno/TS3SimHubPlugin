@@ -6,7 +6,7 @@ A [SimHub](https://www.simhubdash.com/) plugin that integrates with the TeamSpea
 
 ## Features
 
-- **Real-Time Telemetry**: Detect who is talking in your channel, see current channel name, user count, and your own talk status directly on your dash or stream overlay.
+- **Real-Time Telemetry**: Detect who is talking or whispering in your channel, see current channel name with client count, and view active server information directly on your dash or stream overlay.
 - **SimHub Properties**: Easy-to-use properties for NCalc expressions, bindings, and dashboard widgets.
 - **SimHub Events**: Native event triggers for notifications, LED flashes, or sound effects when joining/leaving channels or connecting/disconnecting.
 - **In-App Configuration**: Dedicated WPF settings page inside SimHub to configure host, port, and ClientQuery API key.
@@ -52,16 +52,14 @@ The plugin registers the following properties under the `TS3SimHubPlugin` catego
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
+| `Host` | `string` | Configured ClientQuery host IP address (e.g., `127.0.0.1`). |
 | `Connected` | `bool` | `true` if connected to the TS3 ClientQuery socket. |
-| `ConnectionStatus` | `string` | Connection description: `"Connected"`, `"Not in a channel"`, or `"Disconnected"`. |
-| `IsInChannel` | `bool` | `true` if connected and currently in a voice channel. |
-| `MyClientId` | `int` | Your current client ID on the TS3 server (`-1` if disconnected). |
-| `ChannelId` | `int` | ID of the current channel (`-1` if none). |
-| `ChannelName` | `string` | Name of the channel you are currently in. |
-| `ChannelUserCount` | `int` | Number of participants currently in your channel. |
-| `ChannelUsers` | `string` | Comma-separated list of all nicknames in your channel. |
-| `ActiveSpeakers` | `string` | Comma-separated list of nicknames currently talking in the channel. |
-| `AmITalking` | `bool` | `true` when your local microphone is actively transmitting. |
+| `Authenticated` | `bool` | `true` if successfully authenticated with the ClientQuery API key. |
+| `ServerName` | `string` | Name and virtual port of the active TeamSpeak server (e.g., `Community Server:9987`). |
+| `ChannelName` | `string` | Name of your current channel with participant count (e.g., `Lobby (4 clients)`). |
+| `ChannelUsers` | `string` | Newline-separated (`\n`) list of all nicknames in your channel. |
+| `ActiveSpeakers` | `string` | Newline-separated (`\n`) list of nicknames currently talking in the channel (excluding incoming whispers). |
+| `ActiveWhispers` | `string` | Newline-separated (`\n`) list of nicknames currently whispering to you. |
 
 ---
 
