@@ -52,7 +52,7 @@
     </None>
   </ItemGroup>
 
-  <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(GITHUB_ACTIONS)' != 'true'">
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(GITHUB_ACTIONS)' != 'true' And '$(SIMHUB_INSTALL_PATH)' != '' And Exists('$(SIMHUB_INSTALL_PATH)')">
     <Exec Command="XCOPY /Y /R &quot;$(TargetDir)$(TargetName)*&quot; &quot;$(SIMHUB_INSTALL_PATH)&quot;" />
   </Target>
 

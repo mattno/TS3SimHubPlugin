@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
@@ -10,50 +9,6 @@ using System.Threading.Tasks;
 
 namespace mattno.plugins.ts3.TeamSpeakIntegration
 {
-
-    public sealed class TS3ClientState
-    {
-        public string Host { get; internal set; }
-        public bool Connected { get; internal set; }
-        public int SchandlerId { get; internal set; }
-        public bool Authenticated { get; internal set; }
-
-        public string ServerName { get; internal set; }
-
-        public int MyClientId { get; internal set; }
-        public int MyChannelId { get; internal set; }
-        public string MyChannelName { get; internal set; }
-
-        public TS3ClientState()
-        {
-            Disconnect(); // Initialize to disconnected state
-        }
-
-        internal void Disconnect()
-        {
-            Host = string.Empty;
-            Connected = false;
-            Authenticated = false;
-            SchandlerId = -1;
-            DisconnectFromServer();
-        }
-
-        internal void DisconnectFromServer() {
-            DisconnectFromChannel();
-            ServerName = string.Empty;
-        }
-
-        /// <summary>
-        ///    Disconnected from any channel
-        /// </summary>
-        /// <returns></returns>
-        internal void DisconnectFromChannel()
-        {
-            MyClientId = -1;
-            MyChannelId = -1;
-            MyChannelName = string.Empty;
-        }
-    }
 
     public enum TS3UserEventType
     {
@@ -85,16 +40,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private readonly SemaphoreSlim _startLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _commandLock = new SemaphoreSlim(1, 1);
 
-        private readonly AsyncQueue<TS3CommandResult> _commandReply = new AsyncQueue<TS3CommandResult>();
-        private readonly AsyncQueue<TS3NotificationResult> _notifications = new AsyncQueue<TS3NotificationResult>();
         private readonly Dictionary<string, Func<TS3NotificationResult, CancellationToken, Task>> _notificationHandlers;
 
-        private TcpClient _client;
-        private StreamReader _reader;
-        private StreamWriter _writer;
+        private TS3ConnectionSession _session = new TS3ConnectionSession();
         private CancellationTokenSource _cancellationSource;
-
-        private TS3Command _currentCommand;
         internal TS3ClientState Current { get; } = new TS3ClientState();
 
         public event EventHandler<TS3UserEventArgs> UserEvent;
@@ -126,11 +75,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public async Task StartAsync(string host, int port, string apiKey)
         {
-            if (!await _startLock.WaitAsync(1000))
-            {
-                TS3Log.Warn($"{nameof(StartAsync)} - Already starting or already running. Ignoring duplicate start request.");
-                return;
-            }
+            await _startLock.WaitAsync().ConfigureAwait(false);
             try
             {
                 Stop();
@@ -149,27 +94,31 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     using (var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         var sessionToken = sessionCts.Token;
+                        Task readLoop = null;
 
                         try
                         {
-                            _client = new TcpClient { SendBufferSize = 256 };
+                            _session = new TS3ConnectionSession
+                            {
+                                Client = new TcpClient { SendBufferSize = 256 }
+                            };
 
-                            await _client.ConnectAsync(host, port);
+                            await ConnectWithCancellationAsync(_session.Client, host, port, sessionToken);
                             TS3Log.Info($"{nameof(StartAsync)} - Connected to {host}:{port}");
                             Current.Connected = true;
 
 
-                            var stream = _client.GetStream();
-                            _reader = new StreamReader(stream);
-                            _writer = new StreamWriter(stream) { AutoFlush = true, NewLine = "\n" };
+                            var stream = _session.Client.GetStream();
+                            _session.Reader = new StreamReader(stream);
+                            _session.Writer = new StreamWriter(stream) { AutoFlush = true, NewLine = "\n" };
 
-                            var readLoop = ReadLoopAsync(sessionToken, sessionCts);
+                            readLoop = ReadLoopAsync(sessionToken, sessionCts);
 
                             var handshakeReply = await ExecuteCommandAsync(null, sessionToken, "selected ");
                             if (!handshakeReply.Success)
                             {
-                                TS3Log.Error($"{nameof(StartAsync)} - Handshake failed.  Retrying in {{retryDelay.TotalSeconds:0.#}}s...\"");
-                                break;
+                                TS3Log.Error($"{nameof(StartAsync)} - Handshake failed. Retrying in {retryDelay.TotalSeconds:0.#}s...");
+                                throw new TS3CommandException("selected", handshakeReply.ErrorId, handshakeReply.ErrorMsg);
                             }
                             Current.SchandlerId = handshakeReply.TryGetInt("schandlerid", out var schandlerId) ? schandlerId : -1;
 
@@ -178,7 +127,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                             {
                                 Current.Authenticated = false;
                                 TS3Log.Error($"{nameof(StartAsync)} - Authentication failed (Error #{authReply.ErrorId}: '{authReply.ErrorMsg}'). Please ensure configuring settings accordingly. Retrying in {retryDelay.TotalSeconds:0.#}s...");
-                                break;
+                                throw new TS3CommandException("auth", authReply.ErrorId, authReply.ErrorMsg);
                             }
                             Current.Authenticated = true;
 
@@ -206,6 +155,16 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         finally
                         {
                             sessionCts.Cancel();
+                            if (readLoop != null)
+                            {
+                                try
+                                {
+                                    await readLoop.ConfigureAwait(false);
+                                }
+                                catch (Exception)
+                                {
+                                }
+                            }
                             CleanupConnection();
                         }
                     }
@@ -246,7 +205,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         }
 
 
-        public void Stop()
+        /// <summary>
+        /// Requests an immediate, non-blocking shutdown of the current connection.
+        /// </summary>
+        private void Stop()
         {
             _cancellationSource?.Cancel();
             _cancellationSource?.Dispose();
@@ -255,9 +217,52 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             CleanupConnection();
         }
 
+        /// <summary>
+        /// Stops the current connection and asynchronously waits for the active
+        /// connection loop to finish before returning.
+        /// </summary>
+        public async Task StopAsync()
+        {
+            Stop();
+
+            await _startLock.WaitAsync().ConfigureAwait(false);
+            _startLock.Release();
+        }
+
         public void Dispose()
         {
             Stop();
+        }
+
+        private static async Task ConnectWithCancellationAsync(
+            TcpClient client,
+            string host,
+            int port,
+            CancellationToken cancellationToken)
+        {
+            var connectTask = client.ConnectAsync(host, port);
+            var cancellationTask = Task.Delay(Timeout.Infinite, cancellationToken);
+
+            if (await Task.WhenAny(connectTask, cancellationTask).ConfigureAwait(false) != connectTask)
+            {
+                try
+                {
+                    client.Close();
+                }
+                catch (Exception)
+                {
+                }
+
+                _ = connectTask.ContinueWith(
+                    task => { var ignored = task.Exception; },
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            await connectTask.ConfigureAwait(false);
         }
 
         private TimeSpan GetDelayWithJitter(TimeSpan delay)
@@ -269,20 +274,9 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private void CleanupConnection()
         {
-            try { _reader?.Dispose(); } catch { }
-            _reader = null;
-
-            try { _writer?.Dispose(); } catch { }
-            _writer = null;
-
-            try { _client?.Close(); } catch { }
-            _client = null;
-
+            _session.Dispose();
 
             Users.Clear();
-
-            _commandReply.Clear();
-            _notifications.Clear();
 
             Current.Disconnect();
         }
@@ -439,7 +433,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 while (!token.IsCancellationRequested)
                 {
-                    var line = await _reader.ReadLineAsync();
+                    var line = await _session.Reader.ReadLineAsync();
                     if (line == null)
                     {
                         TS3Log.Info($"{nameof(ReadLoopAsync)} - TeamSpeak socket closed by remote host.");
@@ -455,18 +449,18 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
                     if (line.StartsWith("notify", StringComparison.OrdinalIgnoreCase))
                     {
-                        _notifications.Push(new TS3NotificationResult(line));
+                        _session.Notifications.Push(new TS3NotificationResult(line));
                     }
-                    else if (_currentCommand != null && !string.IsNullOrEmpty(_currentCommand.StopLine))
+                    else if (_session.CurrentCommand != null && !string.IsNullOrEmpty(_session.CurrentCommand.StopLine))
                     {
-                        if (line.StartsWith(_currentCommand.StopLine, StringComparison.OrdinalIgnoreCase))
+                        if (line.StartsWith(_session.CurrentCommand.StopLine, StringComparison.OrdinalIgnoreCase))
                         {
-                            _commandReply.Push(_currentCommand.Done(line));
+                            _session.CommandReplies.Push(_session.CurrentCommand.Done(line));
 
                         }
                         else
                         {
-                            _currentCommand.AddResultLine(line);
+                            _session.CurrentCommand.AddResultLine(line);
                         }
                     }
                     else
@@ -506,7 +500,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 while (!token.IsCancellationRequested)
                 {
-                    var notificationResult = await _notifications.PopAsync(token);
+                    var notificationResult = await _session.Notifications.PopAsync(token);
                     if (notificationResult == null)
                     {
                         TS3Log.Warn($"{nameof(ReadNotificationsLoopAsync)} - Notification queue returned null.");
@@ -696,49 +690,48 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             string stopLine = "error ",
             int timeoutMs = 5000)
         {
-            using (var timeoutCts = new CancellationTokenSource(timeoutMs))
-            using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, timeoutCts.Token))
+            var lockAcquired = false;
+            try
             {
-                var cmdToken = linkedCts.Token;
-                bool lockAcquired = false;
-                try
+                await _commandLock.WaitAsync(token).ConfigureAwait(false);
+                lockAcquired = true;
+
+                _session.CurrentCommand = new TS3Command
                 {
-                    await _commandLock.WaitAsync(cmdToken);
-                    lockAcquired = true;
+                    Command = command,
+                    StopLine = stopLine
+                };
 
-                    _currentCommand = new TS3Command
-                    {
-                        Command = command,
-                        StopLine = stopLine
-                    };
-
-                    if (!string.IsNullOrWhiteSpace(command))
-                    {
-                        TS3Log.Info($"{nameof(ExecuteCommandAsync)} - >> " + command);
-                        await _writer.WriteLineAsync(command);
-                    }
-
-                    var result = await _commandReply.PopAsync(cmdToken);
-                    if (!result.Success)
-                    {
-                        TS3Log.Debug($"{nameof(ExecuteCommandAsync)} - Command '{command}' failed with error #{result.ErrorId}: '{result.ErrorMsg}'");
-                    }
-                    return result;
+                if (!string.IsNullOrWhiteSpace(command))
+                {
+                    TS3Log.Info($"{nameof(ExecuteCommandAsync)} - >> " + command);
+                    await _session.Writer.WriteLineAsync(command).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !token.IsCancellationRequested)
+
+                var replyTask = _session.CommandReplies.PopAsync(token);
+                var timeoutTask = Task.Delay(timeoutMs, token);
+                if (await Task.WhenAny(replyTask, timeoutTask).ConfigureAwait(false) != replyTask)
                 {
+                    token.ThrowIfCancellationRequested();
                     TS3Log.Warn($"{nameof(ExecuteCommandAsync)} - Command '{command}' timed out after {timeoutMs}ms.");
                     var timeoutResult = new TS3CommandResult { Command = command };
                     timeoutResult.Done("error id=-1 msg=command\\stimeout");
                     return timeoutResult;
                 }
-                finally
+
+                var result = await replyTask.ConfigureAwait(false);
+                if (!result.Success)
                 {
-                    if (lockAcquired)
-                    {
-                        _currentCommand = null;
-                        _commandLock.Release();
-                    }
+                    TS3Log.Debug($"{nameof(ExecuteCommandAsync)} - Command '{command}' failed with error #{result.ErrorId}: '{result.ErrorMsg}'");
+                }
+                return result;
+            }
+            finally
+            {
+                if (lockAcquired)
+                {
+                    _session.CurrentCommand = null;
+                    _commandLock.Release();
                 }
             }
         }

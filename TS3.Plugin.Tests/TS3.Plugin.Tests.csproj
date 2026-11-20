@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <SIMHUB_INSTALL_PATH>$(MSBuildThisFileDirectory)..\libs\</SIMHUB_INSTALL_PATH>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TS3.Plugin\TS3.Plugin.csproj" />
+    <Reference Include="SimHub.Logging" Private="true">
+      <HintPath>..\libs\SimHub.Logging.dll</HintPath>
+    </Reference>
+    <Reference Include="log4net" Private="true">
+      <HintPath>..\libs\log4net.dll</HintPath>
+    </Reference>
+    <PackageReference Include="MSTest.TestAdapter" Version="3.8.3" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.8.3" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
+  </ItemGroup>
+</Project>

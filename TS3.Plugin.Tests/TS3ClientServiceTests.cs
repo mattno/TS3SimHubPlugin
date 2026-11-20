@@ -1,0 +1,312 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using mattno.plugins.ts3.TeamSpeakIntegration;
+
+namespace TS3.Plugin.Tests
+{
+    [TestClass]
+    public class TS3ClientServiceTests
+    {
+        private static readonly BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        [TestMethod]
+        public void Constructor_InitializesEmptyUsersAndDisconnectedState()
+        {
+            using (var service = new TS3ClientService())
+            {
+                Assert.AreEqual(0, service.Users.Count);
+                var state = Current(service);
+                Assert.IsFalse((bool)Property(state, "Connected"));
+                Assert.AreEqual(-1, (int)Property(state, "MyChannelId"));
+                Assert.AreEqual(string.Empty, Property(state, "Host"));
+            }
+        }
+
+        [TestMethod]
+        public async Task SetupNotifications_RegistersEveryKnownNotification()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "SchandlerId", 12);
+                var session = PrepareSession(service);
+                for (var i = 0; i < 6; i++)
+                {
+                    Queue(session, "CommandReplies").Push(SuccessReply());
+                }
+
+                await InvokeTask(service, "SetupNotificationsAsync", CancellationToken.None);
+                Assert.AreEqual(0, Queue(session, "CommandReplies").Count);
+            }
+        }
+
+        [TestMethod]
+        public async Task StateSync_UpdatesIdentityChannelAndUsers()
+        {
+            using (var service = new TS3ClientService())
+            {
+                var session = PrepareSession(service);
+                var server = SuccessReply("virtualserver_name=Test virtualserver_port=9987");
+                var identity = SuccessReply("clid=21 cid=10");
+                var channel = SuccessReply("channel_name=Lobby");
+                var clients = SuccessReply("clid=21 cid=10 client_nickname=Me|clid=22 cid=10 client_nickname=Other");
+                Queue(session, "CommandReplies").Push(server);
+                Queue(session, "CommandReplies").Push(identity);
+                Queue(session, "CommandReplies").Push(channel);
+                Queue(session, "CommandReplies").Push(clients);
+
+                await InvokeTask(service, "SyncCurrentStateAsync", CancellationToken.None);
+                Assert.AreEqual(21, Property(Current(service), "MyClientId"));
+                Assert.AreEqual("Lobby", Property(Current(service), "MyChannelName"));
+                Assert.AreEqual(2, service.Users.Count);
+                Assert.IsTrue(service.Users[21].IsMyself);
+            }
+        }
+
+        [TestMethod]
+        public async Task KeepAlive_StopsImmediatelyWhenCanceled()
+        {
+            using (var service = new TS3ClientService())
+            using (var cancellation = new CancellationTokenSource())
+            {
+                cancellation.Cancel();
+                await InvokeTask(service, "KeepAliveReadLoopAsync", cancellation.Token);
+            }
+        }
+
+        [TestMethod]
+        public async Task StopAsync_CanBeCalledBeforeStart()
+        {
+            using (var service = new TS3ClientService())
+            {
+                await service.StopAsync();
+                Assert.AreEqual(0, service.Users.Count);
+            }
+        }
+
+        [TestMethod]
+        public void Dispose_ClearsUsersAndResetsState()
+        {
+            var service = new TS3ClientService();
+            service.Users[7] = new TS3User { ClientId = 7 };
+            SetState(service, "Connected", true);
+            service.Dispose();
+            Assert.AreEqual(0, service.Users.Count);
+            Assert.IsFalse((bool)Property(Current(service), "Connected"));
+        }
+
+        [TestMethod]
+        public void RetryDelay_IsWithinJitterAndMaximumBounds()
+        {
+            using (var service = new TS3ClientService())
+            {
+                var delay = (TimeSpan)Invoke(service, "GetDelayWithJitter", TimeSpan.FromSeconds(2));
+                Assert.IsTrue(delay >= TimeSpan.FromSeconds(2));
+                Assert.IsTrue(delay <= TimeSpan.FromSeconds(3));
+
+                delay = (TimeSpan)Invoke(service, "GetDelayWithJitter", TimeSpan.FromSeconds(30));
+                Assert.IsTrue(delay <= TimeSpan.FromSeconds(30));
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientEnterAndLeftNotifications_UpdateUsersAndRaiseEvents()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyChannelId", 10);
+                var events = new ConcurrentQueue<TS3UserEventArgs>();
+                service.UserEvent += (sender, args) => events.Enqueue(args);
+
+                await InvokeTask(service, "HandleClientEnterViewAsync",
+                    new TS3NotificationResult("notifycliententerview clid=4 ctid=10 client_nickname=Alice"), CancellationToken.None);
+                Assert.AreEqual("Alice", service.Users[4].Nickname);
+                Assert.AreEqual(TS3UserEventType.Joined, events.TryDequeue(out var joined) ? joined.EventType : (TS3UserEventType)(-1));
+
+                await InvokeTask(service, "HandleClientLeftViewAsync",
+                    new TS3NotificationResult("notifyclientleftview clid=4"), CancellationToken.None);
+                Assert.IsFalse(service.Users.ContainsKey(4));
+                Assert.AreEqual(TS3UserEventType.Left, events.TryDequeue(out var left) ? left.EventType : (TS3UserEventType)(-1));
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientMovedNotification_AddsAndRemovesUsers()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyChannelId", 10);
+                service.Users[8] = new TS3User { ClientId = 8, Nickname = "Bob" };
+                service.Users[9] = new TS3User { ClientId = 9, Nickname = "New user" };
+                var events = new ConcurrentQueue<TS3UserEventArgs>();
+                service.UserEvent += (sender, args) => events.Enqueue(args);
+
+                await InvokeTask(service, "HandleClientMovedAsync",
+                    new TS3NotificationResult("notifyclientmoved clid=9 ctid=10"), CancellationToken.None);
+                Assert.IsTrue(service.Users.ContainsKey(9));
+                Assert.AreEqual(TS3UserEventType.Joined, events.TryDequeue(out var joined) ? joined.EventType : (TS3UserEventType)(-1));
+
+                await InvokeTask(service, "HandleClientMovedAsync",
+                    new TS3NotificationResult("notifyclientmoved clid=8 ctid=11"), CancellationToken.None);
+                Assert.IsFalse(service.Users.ContainsKey(8));
+                Assert.AreEqual(TS3UserEventType.Left, events.TryDequeue(out var left) ? left.EventType : (TS3UserEventType)(-1));
+            }
+        }
+
+        [TestMethod]
+        public async Task TalkStatusNotification_UpdatesTalkingFlags()
+        {
+            using (var service = new TS3ClientService())
+            {
+                service.Users[3] = new TS3User { ClientId = 3 };
+                await InvokeTask(service, "HandleTalkStatusChangeAsync",
+                    new TS3NotificationResult("notifytalkstatuschange clid=3 status=1 isreceivedwhisper=1"), CancellationToken.None);
+                Assert.IsTrue(service.Users[3].IsTalking);
+                Assert.IsTrue(service.Users[3].IsReceivedWhisper);
+            }
+        }
+
+        [TestMethod]
+        public async Task ConnectStatusNotification_DisconnectsAndClearsUsers()
+        {
+            using (var service = new TS3ClientService())
+            {
+                service.Users[3] = new TS3User { ClientId = 3 };
+                SetState(service, "ServerName", "server:9987");
+                await InvokeTask(service, "HandleConnectStatusChangeAsync",
+                    new TS3NotificationResult("notifyconnectstatuschange status=disconnected"), CancellationToken.None);
+                Assert.AreEqual(0, service.Users.Count);
+                Assert.AreEqual(string.Empty, Property(Current(service), "ServerName"));
+            }
+        }
+
+        [TestMethod]
+        public async Task ReadLoop_QueuesNotificationsAndCommandReplies()
+        {
+            using (var service = new TS3ClientService())
+            using (var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("notifyclientleftview clid=2\nerror id=0 msg=ok\n")))
+            {
+                var session = PrepareSession(service, input);
+                session.GetType().GetProperty("CurrentCommand").SetValue(session, new TS3Command
+                {
+                    StopLine = "error "
+                }, null);
+                var sessionCts = new CancellationTokenSource();
+                await InvokeTask(service, "ReadLoopAsync", sessionCts.Token, sessionCts);
+                Assert.AreEqual(1, Queue(session, "Notifications").Count);
+                Assert.AreEqual(1, Queue(session, "CommandReplies").Count);
+            }
+        }
+
+        [TestMethod]
+        public async Task ExecuteCommand_WritesCommandAndReturnsQueuedReply()
+        {
+            using (var service = new TS3ClientService())
+            using (var output = new MemoryStream())
+            {
+                var session = PrepareSession(service, null, output);
+                var reply = new TS3CommandResult { Command = "version" };
+                Invoke(reply, "Done", "error id=0 msg=ok");
+                Queue(session, "CommandReplies").Push(reply);
+
+                var result = (TS3CommandResult)await InvokeTaskResult(service, "ExecuteCommandAsync", "version", CancellationToken.None, "error ", 5000);
+                Assert.IsTrue(result.Success);
+                Assert.AreEqual("version\n", System.Text.Encoding.UTF8.GetString(output.ToArray()));
+            }
+        }
+
+        [TestMethod]
+        public async Task ExecuteCommand_TimesOutWithFailureResult()
+        {
+            using (var service = new TS3ClientService())
+            using (var output = new MemoryStream())
+            {
+                PrepareSession(service, null, output);
+                var result = (TS3CommandResult)await InvokeTaskResult(service, "ExecuteCommandAsync", "version", CancellationToken.None, "error ", 20);
+                Assert.IsFalse(result.Success);
+                Assert.AreEqual(-1, result.ErrorId);
+            }
+        }
+
+        [TestMethod]
+        public async Task ReadNotificationsLoop_ProcessesRegisteredHandlers()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyChannelId", 10);
+                var session = PrepareSession(service);
+                Queue(session, "Notifications").Push(new TS3NotificationResult("notifycliententerview clid=5 ctid=10 client_nickname=Eve"));
+                using (var cancellation = new CancellationTokenSource())
+                {
+                    var task = InvokeTask(service, "ReadNotificationsLoopAsync", cancellation.Token);
+                    while (!service.Users.ContainsKey(5)) await Task.Delay(1);
+                    cancellation.Cancel();
+                    await task;
+                }
+                Assert.AreEqual("Eve", service.Users[5].Nickname);
+            }
+        }
+
+        [TestMethod]
+        public async Task ServerRefresh_StoresServerName()
+        {
+            using (var service = new TS3ClientService())
+            {
+                var session = PrepareSession(service);
+                var reply = new TS3CommandResult();
+                reply.AddResultLine("virtualserver_name=Test virtualserver_port=9987");
+                Invoke(reply, "Done", "error id=0 msg=ok");
+                Queue(session, "CommandReplies").Push(reply);
+                await InvokeTask(service, "RefreshServerInfoAsync", CancellationToken.None);
+                Assert.AreEqual("Test:9987", Property(Current(service), "ServerName"));
+            }
+        }
+
+        private static object Current(TS3ClientService service) => Property(service, "Current");
+
+        private static object Property(object instance, string name) => instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(instance, null);
+
+        private static void SetState(TS3ClientService service, string name, object value)
+        {
+            Current(service).GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).SetValue(Current(service), value, null);
+        }
+
+        private static object Invoke(object instance, string method, params object[] args) => instance.GetType().GetMethod(method, PrivateInstance).Invoke(instance, args);
+
+        private static async Task InvokeTask(object instance, string method, params object[] args)
+        {
+            await (Task)Invoke(instance, method, args);
+        }
+
+        private static async Task<object> InvokeTaskResult(object instance, string method, params object[] args)
+        {
+            var task = (Task)Invoke(instance, method, args);
+            await task;
+            return task.GetType().GetProperty("Result").GetValue(task, null);
+        }
+
+        private static object PrepareSession(TS3ClientService service, Stream input = null, Stream output = null)
+        {
+            var sessionType = typeof(TS3ClientService).Assembly.GetType("mattno.plugins.ts3.TeamSpeakIntegration.TS3ConnectionSession");
+            var session = Activator.CreateInstance(sessionType, true);
+            if (input != null) sessionType.GetProperty("Reader").SetValue(session, new StreamReader(input), null);
+            sessionType.GetProperty("Writer").SetValue(session, new StreamWriter(output ?? new MemoryStream()) { AutoFlush = true, NewLine = "\n" }, null);
+            typeof(TS3ClientService).GetField("_session", PrivateInstance).SetValue(service, session);
+            return session;
+        }
+
+        private static dynamic Queue(object session, string name) => session.GetType().GetField(name).GetValue(session);
+
+        private static TS3CommandResult SuccessReply(string data = null)
+        {
+            var result = new TS3CommandResult();
+            if (!string.IsNullOrEmpty(data)) result.AddResultLine(data);
+            Invoke(result, "Done", "error id=0 msg=ok");
+            return result;
+        }
+    }
+}

@@ -14,7 +14,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
     [PluginAuthor("mattno (c) 2026")]
     public class TS3SimHubPlugin : IPlugin, IWPFSettings
     {
-        private static string mic = "🎤";
+        private static readonly string mic = "🎤";
 
         public TS3PluginSettings Settings;
         public PluginManager PluginManager { get; set; }
@@ -178,12 +178,18 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             return new TS3SettingsControl(Settings, _ts3Service, ApplySettings);
         }
 
-        private void ApplySettings(TS3PluginSettings settings)
+        private async void ApplySettings(TS3PluginSettings settings)
         {
             Settings = settings;
             this.SaveCommonSettings("TS3Settings", Settings);
-            _ts3Service?.Stop();
-            _ = _ts3Service?.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
+
+            if (_ts3Service == null)
+            {
+                return;
+            }
+
+            await _ts3Service.StopAsync();
+            _ = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
         }
 
 
