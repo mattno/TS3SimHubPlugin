@@ -28,6 +28,71 @@ namespace TS3.Plugin.Tests
         }
 
         [TestMethod]
+        public async Task ClientEnterNotification_WithoutNickname_PreservesExistingNickname()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyChannelId", 10);
+                service.Users[4] = new TS3User { ClientId = 4, Nickname = "Alice" };
+
+                await InvokeTask(service, "HandleClientEnterViewAsync",
+                    new TS3NotificationResult("notifycliententerview clid=4 ctid=10"), CancellationToken.None);
+
+                Assert.AreEqual("Alice", service.Users[4].Nickname);
+            }
+        }
+
+        [TestMethod]
+        public async Task ExecuteCommand_TimeoutCancelsActiveSession()
+        {
+            using (var service = new TS3ClientService())
+            using (var output = new MemoryStream())
+            using (var sessionCts = new CancellationTokenSource())
+            {
+                PrepareSession(service, null, output);
+                typeof(TS3ClientService).GetField("_activeSessionCts", PrivateInstance).SetValue(service, sessionCts);
+
+                var result = (TS3CommandResult)await InvokeTaskResult(
+                    service,
+                    "ExecuteCommandAsync",
+                    "version",
+                    CancellationToken.None,
+                    "error ",
+                    20);
+
+                Assert.IsFalse(result.Success);
+                Assert.IsTrue(sessionCts.IsCancellationRequested);
+            }
+        }
+
+        [TestMethod]
+        public async Task ChannelRefresh_UpdatesExistingUserFields()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyClientId", 21);
+                SetState(service, "MyChannelId", 10);
+                service.Users[22] = new TS3User
+                {
+                    ClientId = 22,
+                    Nickname = "Old name",
+                    IsTalking = true,
+                    IsMyself = true
+                };
+
+                var session = PrepareSession(service);
+                Queue(session, "CommandReplies").Push(SuccessReply("channel_name=Lobby"));
+                Queue(session, "CommandReplies").Push(SuccessReply("clid=21 cid=10 client_nickname=Me client_flag_talking=0|clid=22 cid=10 client_nickname=New\\sname client_flag_talking=0"));
+
+                await InvokeTask(service, "RefreshChannelAndUsersAsync", CancellationToken.None);
+
+                Assert.AreEqual("New name", service.Users[22].Nickname);
+                Assert.IsFalse(service.Users[22].IsTalking);
+                Assert.IsFalse(service.Users[22].IsMyself);
+            }
+        }
+
+        [TestMethod]
         public async Task SetupNotifications_RegistersEveryKnownNotification()
         {
             using (var service = new TS3ClientService())

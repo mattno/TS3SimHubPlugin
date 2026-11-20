@@ -183,7 +183,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             else
             {
                 _statusIcon.Fill = Brushes.IndianRed;
-                _statusTextBlock.Text = "Disconnected (Teamspeak not running?)";
+                _statusTextBlock.Text = "Disconnected. Retrying until TeamSpeak 3 responds.";
             }
         }
     }
