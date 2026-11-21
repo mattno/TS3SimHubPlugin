@@ -170,7 +170,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private void UpdateStatus()
         {
-            if (_service.Current.Connected && _service.Current.Authenticated)
+            if (_service.Current.Connected && _service.Current.Authenticated && !string.IsNullOrEmpty(_service.Current.ServerName))
             {
                 _statusIcon.Fill = Brushes.LimeGreen;
                 _statusTextBlock.Text = "Connected and authenticated";
@@ -178,12 +178,22 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             else if (_service.Current.Connected && !_service.Current.Authenticated)
             {
                 _statusIcon.Fill = Brushes.Goldenrod;
-                _statusTextBlock.Text = "Connected but not authenticated (check API key)";
+                _statusTextBlock.Text = "Connected to ClientQuery but not authenticated (check API key)";
+            }
+            else if (_service.Current.Connected)
+            {
+                _statusIcon.Fill = Brushes.Goldenrod;
+                _statusTextBlock.Text = "Connected to ClientQuery; Not connected to any TeamSpeak server";
+            }
+            else if (_service.Current.Retrying)
+            {
+                _statusIcon.Fill = Brushes.Goldenrod;
+                _statusTextBlock.Text = "Waiting for TeamSpeak 3 ClientQuery. Retrying...";
             }
             else
             {
                 _statusIcon.Fill = Brushes.IndianRed;
-                _statusTextBlock.Text = "Disconnected. Retrying until TeamSpeak 3 responds.";
+                _statusTextBlock.Text = "Stopped";
             }
         }
     }

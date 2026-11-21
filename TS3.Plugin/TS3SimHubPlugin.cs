@@ -27,6 +27,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private bool _isUserAlertActive = false;
         private readonly object _alertLock = new object();
         private CancellationTokenSource _alertTimerCts;
+        private readonly SemaphoreSlim _settingsLock = new SemaphoreSlim(1, 1);
+        private int _isEnding;
         private readonly List<string> _currentBatchNames = new List<string>();
         private TS3UserEventType? _currentBatchType = null;
         private DateTime _lastJoinEventTime = DateTime.MinValue;
@@ -35,6 +37,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public void Init(PluginManager pluginManager)
         {
+            Interlocked.Exchange(ref _isEnding, 0);
             PluginManager = pluginManager;
             Settings = this.ReadCommonSettings("TS3Settings", () => new TS3PluginSettings());
 
@@ -162,6 +165,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public void End(PluginManager pluginManager)
         {
+            Interlocked.Exchange(ref _isEnding, 1);
             lock (_alertLock)
             {
                 _alertTimerCts?.Cancel();
@@ -180,16 +184,36 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private async void ApplySettings(TS3PluginSettings settings)
         {
-            Settings = settings;
-            this.SaveCommonSettings("TS3Settings", Settings);
-
-            if (_ts3Service == null)
+            await _settingsLock.WaitAsync();
+            try
             {
-                return;
-            }
+                if (Volatile.Read(ref _isEnding) != 0)
+                {
+                    return;
+                }
 
-            await _ts3Service.StopAsync();
-            _ = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
+                Settings = settings;
+                this.SaveCommonSettings("TS3Settings", Settings);
+
+                if (_ts3Service == null)
+                {
+                    return;
+                }
+
+                await _ts3Service.StopAsync();
+                if (Volatile.Read(ref _isEnding) == 0)
+                {
+                    _ = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
+                }
+            }
+            catch (Exception ex)
+            {
+                TS3Log.Error("Failed to apply TeamSpeak settings.", ex);
+            }
+            finally
+            {
+                _settingsLock.Release();
+            }
         }
 
 

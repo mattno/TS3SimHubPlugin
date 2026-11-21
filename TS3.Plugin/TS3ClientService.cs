@@ -106,9 +106,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                             };
 
                             await ConnectWithCancellationAsync(_session.Client, host, port, sessionToken);
-                            TS3Log.Info($"{nameof(StartAsync)} - Connected to {host}:{port}");
+                            TS3Log.Debug($"{nameof(StartAsync)} - Connected to {host}:{port}");
                             Current.Connected = true;
-
 
                             var stream = _session.Client.GetStream();
                             _session.Reader = new StreamReader(stream);
@@ -407,6 +406,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private async Task KeepAliveReadLoopAsync(CancellationToken token)
         {
+            var keepAliveFailureReported = false;
+
             while (!token.IsCancellationRequested)
             {
                 try
@@ -414,7 +415,20 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     var result = await ExecuteCommandAsync("currentschandlerid", token, "error ", 3000);
                     if (!result.Success)
                     {
-                        TS3Log.Warn($"{nameof(KeepAliveReadLoopAsync)} - Keep-alive command failed: Error #{result.ErrorId}: '{result.ErrorMsg}'");
+                        var message = $"{nameof(KeepAliveReadLoopAsync)} - Keep-alive command failed: Error #{result.ErrorId}: '{result.ErrorMsg}'";
+                        if (!keepAliveFailureReported)
+                        {
+                            TS3Log.Warn(message);
+                            keepAliveFailureReported = true;
+                        }
+                        else
+                        {
+                            TS3Log.Debug(message);
+                        }
+                    }
+                    else
+                    {
+                        keepAliveFailureReported = false;
                     }
                 }
                 catch (OperationCanceledException)
@@ -423,7 +437,16 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 }
                 catch (Exception ex)
                 {
-                    TS3Log.Warn($"{nameof(KeepAliveReadLoopAsync)} - Keep-alive command failed: {ex.Message}");
+                    var message = $"{nameof(KeepAliveReadLoopAsync)} - Keep-alive command failed: {ex.Message}";
+                    if (!keepAliveFailureReported)
+                    {
+                        TS3Log.Warn(message);
+                        keepAliveFailureReported = true;
+                    }
+                    else
+                    {
+                        TS3Log.Debug(message);
+                    }
                 }
                 try
                 {

@@ -4,8 +4,9 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
     public sealed class TS3ClientState
     {
         private readonly object _sync = new object();
-        private string _host;
+        private string _host = string.Empty;
         private bool _connected;
+        private bool _retrying;
         private int _schandlerId;
         private bool _authenticated;
         private string _serverName;
@@ -23,6 +24,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         {
             get { lock (_sync) return _connected; }
             internal set { lock (_sync) _connected = value; }
+        }
+
+        internal bool Retrying
+        {
+            get { lock (_sync) return _retrying; }
+            set { lock (_sync) _retrying = value; }
         }
 
         public int SchandlerId
@@ -68,7 +75,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         internal void Disconnect()
         {
-            Host = string.Empty;
             Connected = false;
             Authenticated = false;
             SchandlerId = -1;
