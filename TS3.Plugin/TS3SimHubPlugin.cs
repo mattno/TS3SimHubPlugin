@@ -173,6 +173,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 _alertTimerCts = null;
                 _currentBatchNames.Clear();
                 _currentBatchType = null;
+                _isUserAlertActive = false;
+                _lastUserAlertText = string.Empty;
+                _lastUserAlertType = string.Empty;
+                _lastUserAlertName = string.Empty;
+                _lastJoinEventTime = DateTime.MinValue;
+                _lastLeaveEventTime = DateTime.MinValue;
             }
             _ts3Service?.Dispose();
         }
