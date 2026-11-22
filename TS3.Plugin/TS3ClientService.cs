@@ -37,7 +37,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private readonly Random _random = new Random();
 
-        private readonly SemaphoreSlim _startLock = new SemaphoreSlim(1, 1);
+        private readonly object _lifecycleLock = new object();
         private readonly SemaphoreSlim _commandLock = new SemaphoreSlim(1, 1);
 
         private readonly Dictionary<string, Func<TS3NotificationResult, CancellationToken, Task>> _notificationHandlers;
@@ -45,6 +45,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private TS3ConnectionSession _session = new TS3ConnectionSession();
         private CancellationTokenSource _cancellationSource;
         private CancellationTokenSource _activeSessionCts;
+        private Task _runTask;
         internal TS3ClientState Current { get; } = new TS3ClientState();
 
         public event EventHandler<TS3UserEventArgs> UserEvent;
@@ -82,22 +83,33 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public ConcurrentDictionary<int, TS3User> Users { get; } = new ConcurrentDictionary<int, TS3User>();
 
-        public async Task StartAsync(string host, int port, string apiKey)
+        public Task StartAsync(string host, int port, string apiKey)
         {
-            await _startLock.WaitAsync().ConfigureAwait(false);
-            try
+            lock (_lifecycleLock)
             {
-                Stop();
-                Current.ClientQueryEndpoint = $"{host}:{port}";
-                Current.Retrying = true;
-                _cancellationSource = new CancellationTokenSource();
-
-                var token = _cancellationSource.Token;
-
-                var currentDelay = MinRetryDelay;
-
-                while (!token.IsCancellationRequested)
+                if (_runTask != null && !_runTask.IsCompleted)
                 {
+                    throw new InvalidOperationException("The TeamSpeak service is already running.");
+                }
+
+                _runTask = null;
+                Stop();
+                _runTask = RunAsync(host, port, apiKey);
+                return _runTask;
+            }
+        }
+
+        private async Task RunAsync(string host, int port, string apiKey)
+        {
+            Current.ClientQueryEndpoint = $"{host}:{port}";
+            Current.Retrying = true;
+            _cancellationSource = new CancellationTokenSource();
+
+            var token = _cancellationSource.Token;
+            var currentDelay = MinRetryDelay;
+
+            while (!token.IsCancellationRequested)
+            {
                     bool sessionWasConnected = false;
                     var retryDelay = GetDelayWithJitter(currentDelay);
 
@@ -222,13 +234,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     {
                         break;
                     }
-                }
             }
-            finally
-            {
-                _startLock.Release();
-                TS3Log.Debug($"{nameof(StartAsync)} - Start lock released - i.e service stopped.");
-            }
+            TS3Log.Debug($"{nameof(RunAsync)} - Service stopped.");
         }
 
 
@@ -269,32 +276,29 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 throw new ArgumentOutOfRangeException(nameof(timeout));
             }
 
-            Stop();
-
-            var waitTask = _startLock.WaitAsync();
-            if (await Task.WhenAny(waitTask, Task.Delay(timeout)).ConfigureAwait(false) != waitTask)
+            Task runTask;
+            lock (_lifecycleLock)
             {
-                _ = waitTask.ContinueWith(
-                    task =>
-                    {
-                        if (task.Status == TaskStatus.RanToCompletion)
-                        {
-                            _startLock.Release();
-                        }
-                    },
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                return false;
+                runTask = _runTask;
+                _runTask = null;
+                Stop();
             }
 
-            _startLock.Release();
-            return true;
+            if (runTask == null || runTask.IsCompleted)
+            {
+                return true;
+            }
+
+            return await Task.WhenAny(runTask, Task.Delay(timeout)).ConfigureAwait(false) == runTask;
         }
 
         public void Dispose()
         {
-            Stop();
+            lock (_lifecycleLock)
+            {
+                _runTask = null;
+                Stop();
+            }
         }
 
         private static async Task ConnectWithCancellationAsync(
