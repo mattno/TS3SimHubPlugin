@@ -85,6 +85,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         {
             DisconnectFromChannel();
             ServerName = string.Empty;
+            MyClientId = -1;
         }
 
         /// <summary>
@@ -93,7 +94,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         /// <returns></returns>
         internal void DisconnectFromChannel()
         {
-            MyClientId = -1;
             MyChannelId = -1;
             MyChannelName = string.Empty;
         }

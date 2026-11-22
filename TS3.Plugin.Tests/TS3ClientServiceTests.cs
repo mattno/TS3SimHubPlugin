@@ -1,11 +1,11 @@
+using mattno.plugins.ts3.TeamSpeakIntegration;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using mattno.plugins.ts3.TeamSpeakIntegration;
 
 namespace TS3.Plugin.Tests
 {
@@ -204,21 +204,52 @@ namespace TS3.Plugin.Tests
         {
             using (var service = new TS3ClientService())
             {
-                SetState(service, "MyChannelId", 10);
-                service.Users[8] = new TS3User { ClientId = 8, Nickname = "Bob" };
-                service.Users[9] = new TS3User { ClientId = 9, Nickname = "New user" };
+                var myClientId = 21;
+                SetState(service, "MyClientId", myClientId);
+                var myChannelId = 10;
+                SetState(service, "MyChannelId", myChannelId);
+
                 var events = new ConcurrentQueue<TS3UserEventArgs>();
                 service.UserEvent += (sender, args) => events.Enqueue(args);
 
+                // Simulate an already known user moving to the same channel (should not trigger an event)
+                var bob = new TS3User { ClientId = 8, Nickname = "Bob" };
+                service.Users[bob.ClientId] = bob;
+
+                Assert.IsTrue(service.Users.ContainsKey(bob.ClientId), "User is already in registered.");
                 await InvokeTask(service, "HandleClientMovedAsync",
-                    new TS3NotificationResult("notifyclientmoved clid=9 ctid=10"), CancellationToken.None);
-                Assert.IsTrue(service.Users.ContainsKey(9));
-                Assert.AreEqual(TS3UserEventType.Joined, events.TryDequeue(out var joined) ? joined.EventType : (TS3UserEventType)(-1));
+                    new TS3NotificationResult($"notifyclientmoved clid={bob.ClientId} ctid={myChannelId}"), CancellationToken.None);
+                Assert.IsTrue(events.Count == 0, "No events should be emitted when a user moves to the same channel.");
+                Assert.IsTrue(service.Users.ContainsKey(bob.ClientId), "User should still be registered.");
+
+                // Simulate an already known user moving out of my channel (should trigger a left event)
+
+                Assert.IsTrue(service.Users.ContainsKey(bob.ClientId), "User should be registered.");
+                await InvokeTask(service, "HandleClientMovedAsync",
+                    new TS3NotificationResult($"notifyclientmoved clid={bob.ClientId} ctid={myChannelId + 1}"), CancellationToken.None);
+                Assert.AreEqual(TS3UserEventType.Left, events.TryDequeue(out var bobLeft) ? bobLeft.EventType : (TS3UserEventType)(-1));
+                Assert.IsFalse(service.Users.ContainsKey(bob.ClientId), "User should not be registered after leaving the channel.");
+
+                // Simulate a new user moving into my channel (should trigger a joined event)
+                var newUser = new TS3User { ClientId = 9, Nickname = "New user" };
+                Assert.IsFalse(service.Users.ContainsKey(newUser.ClientId), "New user should not be registered yet.");       
+                await InvokeTask(service, "HandleClientMovedAsync",
+                    new TS3NotificationResult($"notifyclientmoved clid={newUser.ClientId} ctid={myChannelId} client_nickname=New\\suser"), CancellationToken.None);
+                Assert.AreEqual(TS3UserEventType.Joined, events.TryDequeue(out var newUserJoined) ? newUserJoined.EventType : (TS3UserEventType)(-1));
+
+                // Simulate a new user moving into my channel, but where no nicknamed is provided by the the event (should trigger a joined event)
+                var newUserWithoutNickName = new TS3User { ClientId = 11, Nickname = null };
+                Assert.IsFalse(service.Users.ContainsKey(newUserWithoutNickName.ClientId), "New user should not be registered yet.");
+
+
+                var session = PrepareSession(service);
+                Queue(session, "CommandReplies").Push(SuccessReply("client_nickname=Queried\\suser"));
 
                 await InvokeTask(service, "HandleClientMovedAsync",
-                    new TS3NotificationResult("notifyclientmoved clid=8 ctid=11"), CancellationToken.None);
-                Assert.IsFalse(service.Users.ContainsKey(8));
-                Assert.AreEqual(TS3UserEventType.Left, events.TryDequeue(out var left) ? left.EventType : (TS3UserEventType)(-1));
+                    new TS3NotificationResult($"notifyclientmoved clid={newUserWithoutNickName.ClientId} ctid={myChannelId}"), CancellationToken.None);
+                Assert.AreEqual(TS3UserEventType.Joined, events.TryDequeue(out var newUserWithoutNickNameJoined) ? newUserWithoutNickNameJoined.EventType : (TS3UserEventType)(-1));
+                Assert.IsTrue(service.Users.ContainsKey(newUserWithoutNickName.ClientId), "New user should be added to the Users collection.");
+                Assert.AreEqual("Queried user", service.Users[newUserWithoutNickName.ClientId].Nickname);
             }
         }
 

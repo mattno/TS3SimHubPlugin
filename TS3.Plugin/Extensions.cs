@@ -40,13 +40,36 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             }
         }
 
-        public static bool TryGetInt(this Dictionary<string, string> dict, string key, out int value)
+
+        public static bool TryGetString(this Dictionary<string, string> dict, string key, out string value, string defaultValue = null)
+        {
+            if (dict != null && dict.TryGetValue(key, out var strVal))
+            {
+                value = strVal;
+                return true;
+            }
+            value = defaultValue;
+            return false;
+        }
+
+
+        public static bool TryGetInt(this Dictionary<string, string> dict, string key, out int value, int defaultValue = 0)
         {
             if (dict != null && dict.TryGetValue(key, out var strVal) && int.TryParse(strVal, out value))
             {
                 return true;
             }
-            value = 0;
+            value = defaultValue;
+            return false;
+        }
+
+        public static bool TryGetBool(this Dictionary<string, string> dict, string key, out bool value, bool defaultValue = false)
+        {
+            if (dict != null && dict.TryGetValue(key, out var strVal) && bool.TryParse(strVal, out value))
+            {
+                return true;
+            }
+            value = defaultValue;
             return false;
         }
     }

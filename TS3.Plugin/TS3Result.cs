@@ -10,7 +10,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
     internal enum TS3ValueType
     {
         Int,
-        String
+        String,
+        Bool
     }
 
     internal sealed class TS3ResultRow
@@ -40,9 +41,9 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             _data.Add(resultLine);
         }
 
-        public bool TryGetString(string key, out string value)
+        public bool TryGetString(string key, out string value, string defaultValue = null)
         {
-            value = null;
+            value = defaultValue;
             foreach (var line in _data)
             {
                 var kv = ParseKeyValuePairs(line);
@@ -55,14 +56,28 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             return false;
         }
 
-        public bool TryGetInt(string key, out int value)
+        public bool TryGetInt(string key, out int value, int defaultValue = 0)
         {
-            value = 0;
+            value = defaultValue;
             foreach (var line in _data)
             {
                 var kv = ParseKeyValuePairs(line);
                 if (kv.TryGetInt(key, out value))
                 {
+                    return true;
+                }
+            }
+            return false;
+        }
+        public bool TryGetBool(string key, out bool value, bool defaultValue = false)
+        {
+            value = defaultValue;
+            foreach (var line in _data)
+            {
+                var kv = ParseKeyValuePairs(line);
+                if (kv.TryGetInt(key, out var  intAsBool))
+                {
+                    value = intAsBool == 1;
                     return true;
                 }
             }
@@ -98,25 +113,33 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
                     foreach (var item in items)
                     {
-                        if (!rawValues.TryGetValue(item.Name, out var rawValue))
+                        if (!rawValues.TryGetString(item.Name, out var rawValue))
                         {
                             matches = false;
                             break;
                         }
 
-                        if (item.Type == TS3ValueType.Int)
+                        if (item.Type == TS3ValueType.String)
+                        {
+                            values[item.Name] = rawValue;
+                        }
+                        else if (item.Type == TS3ValueType.Int)
                         {
                             if (!int.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
                             {
                                 matches = false;
                                 break;
                             }
-
                             values[item.Name] = intValue;
                         }
-                        else if (item.Type == TS3ValueType.String)
+                        else if (item.Type == TS3ValueType.Bool)
                         {
-                            values[item.Name] = rawValue;
+                            if (!bool.TryParse(rawValue, out var boolValue))
+                            {
+                                matches = false;
+                                break;
+                            }
+                            values[item.Name] = boolValue;
                         }
                         else
                         {

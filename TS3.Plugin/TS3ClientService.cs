@@ -379,8 +379,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     if (cid == Current.MyChannelId)
                     {
                         activeChannelClids.Add(clid);
-                        var nickname = client.RawValues.TryGetValue("client_nickname", out var nick) ? nick : string.Empty;
-                        var isTalking = client.RawValues.TryGetInt("client_flag_talking", out var talking) && talking == 1;
+                        client.RawValues.TryGetString("client_nickname", out var nickname, string.Empty);
+                        client.RawValues.TryGetBool("client_flag_talking", out var isTalking);
                         var user = Users.GetOrAdd(clid, id => new TS3User
                         {
                             ClientId = id,
@@ -601,6 +601,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             if (!notificationResult.TryGetInt("clid", out var clientId) ||
                 !notificationResult.TryGetInt("ctid", out var targetChannelId))
             {
+                // If the notification does not contain the required information, we cannot process it.
                 return;
             }
 
@@ -608,9 +609,9 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 Current.MyChannelId = targetChannelId;
                 Users.Clear();
-
                 if (Current.MyChannelId > 0)
                 {
+                    // If we moved to a new channel, refresh the channel name and user list - which also adds myself to the list of users.
                     await RefreshChannelAndUsersAsync(token);
                 }
                 return;
@@ -618,23 +619,35 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
             if (targetChannelId == Current.MyChannelId)
             {
-                var user = Users.GetOrAdd(clientId, id => new TS3User
+                var user = new TS3User
                 {
-                    ClientId = id,
-                });
+                    ClientId = clientId
+                };
+                var wasAdded = Users.TryAdd(clientId, user);
+                if (!Users.TryGetValue(clientId, out user)) {
+                    TS3Log.Warn($"${nameof(HandleClientMovedAsync)} - Failed to retrieve user {clientId} from to Users dictionary.");
+                    return; 
+                }
 
                 user.IsMyself = clientId == Current.MyClientId;
 
                 if (string.IsNullOrEmpty(user.Nickname))
                 {
-                    var nickResult = await ExecuteCommandAsync($"clientvariable clid={clientId} client_nickname", token);
-                    if (nickResult.Success && nickResult.TryGetString("client_nickname", out var nick))
+                    if (notificationResult.TryGetString("client_nickname", out var nick))
                     {
                         user.Nickname = nick;
                     }
+                    else
+                    {
+                        var nickResult = await ExecuteCommandAsync($"clientvariable clid={clientId} client_nickname", token);
+                        if (nickResult.Success && nickResult.TryGetString("client_nickname", out nick))
+                        {
+                            user.Nickname = nick;
+                        }
+                    }
                 }
 
-                if (!user.IsMyself)
+                if (!user.IsMyself && wasAdded)
                 {
                     var displayName = !string.IsNullOrWhiteSpace(user.Nickname) ? user.Nickname : $"Client #{clientId}";
                     OnUserJoined(clientId, displayName);
@@ -662,17 +675,19 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 return Task.CompletedTask;
             }
 
-            var user = Users.GetOrAdd(clientId, id => new TS3User
+            var user = new TS3User
             {
-                ClientId = id,
-            });
+                ClientId = clientId
+            };
+
+            var wasAdded = Users.TryAdd(clientId, user);
             user.IsMyself = clientId == Current.MyClientId;
-            if (notificationResult.TryGetString("client_nickname", out var nickname))
+            if (notificationResult.TryGetString("client_nickname", out var nickname, string.Empty))
             {
                 user.Nickname = nickname;
             }
 
-            if (!user.IsMyself)
+            if (!user.IsMyself && wasAdded)
             {
                 var displayName = !string.IsNullOrWhiteSpace(user.Nickname) ? user.Nickname : $"Client #{clientId}";
                 OnUserJoined(clientId, displayName);
@@ -695,8 +710,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 }
                 if (clientId == Current.MyClientId)
                 {
-                    Current.MyChannelId = -1;
-                    Current.MyChannelName = string.Empty;
+                    Current.DisconnectFromChannel();
                 }
             }
 
@@ -707,7 +721,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         {
             if (!notificationResult.TryGetInt("clid", out var clientId) ||
                 !notificationResult.TryGetInt("status", out var status) ||
-                !notificationResult.TryGetInt("isreceivedwhisper", out var isReceivedWhisper))
+                !notificationResult.TryGetBool("isreceivedwhisper", out var isReceivedWhisper))
             {
                 return Task.CompletedTask;
             }
@@ -715,7 +729,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             if (Users.TryGetValue(clientId, out var user))
             {
                 user.IsTalking = status == 1;
-                user.IsReceivedWhisper = isReceivedWhisper == 1;
+                user.IsReceivedWhisper = isReceivedWhisper;
             }
 
             return Task.CompletedTask;
