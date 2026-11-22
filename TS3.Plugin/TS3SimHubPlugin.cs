@@ -13,7 +13,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
     [PluginAuthor("mattno (c) 2026")]
     public class TS3SimHubPlugin : IPlugin, IWPFSettings
     {
-        private static readonly string Microphone = "🎤";
+        private const string Microphone = "🎤";
 
         public TS3PluginSettings Settings;
         public PluginManager PluginManager { get; set; }
@@ -22,19 +22,20 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         private Task _serviceTask;
         private TS3TelemetrySnapshot _telemetrySnapshot = new TS3TelemetrySnapshot(string.Empty, false, false, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
+        private readonly object _alertLock = new object();
         private string _lastUserAlertText = string.Empty;
         private string _lastUserAlertType = string.Empty;
         private string _lastUserAlertName = string.Empty;
         private bool _isUserAlertActive = false;
-        private readonly object _alertLock = new object();
         private CancellationTokenSource _alertTimerCts;
+
         private readonly SemaphoreSlim _settingsLock = new SemaphoreSlim(1, 1);
         private int _isEnding;
+
         private readonly List<string> _currentBatchNames = new List<string>();
         private TS3UserEventType? _currentBatchType = null;
         private DateTime _lastJoinEventTime = DateTime.MinValue;
         private DateTime _lastLeaveEventTime = DateTime.MinValue;
-
 
         public void Init(PluginManager pluginManager)
         {
@@ -253,7 +254,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 return;
             }
-
 
             var users = service.Users.Values.ToList();
             var channelUsers = users
