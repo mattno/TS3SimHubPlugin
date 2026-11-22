@@ -20,7 +20,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private TS3ClientService _ts3Service;
         private Task _serviceTask;
-        private TS3TelemetrySnapshot _telemetrySnapshot;
+        private TS3TelemetrySnapshot _telemetrySnapshot = new TS3TelemetrySnapshot(string.Empty, false, false, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
         private string _lastUserAlertText = string.Empty;
         private string _lastUserAlertType = string.Empty;
@@ -44,6 +44,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
             _ts3Service = new TS3ClientService();
             _ts3Service.UserEvent += HandleUserEvent;
+            _ts3Service.StateChanged += ServiceTelemetryChanged;
+            _ts3Service.TelemetryChanged += ServiceTelemetryChanged;
 
             // Register connection, channel, talk, user, and alert properties.
             this.AttachDelegate("ClientQueryEndpoint", () => Volatile.Read(ref _telemetrySnapshot).ClientQueryEndpoint);
@@ -54,10 +56,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             this.AttachDelegate("ChannelUsers", () => Volatile.Read(ref _telemetrySnapshot).ChannelUsers);
             this.AttachDelegate("ActiveSpeakers", () => Volatile.Read(ref _telemetrySnapshot).ActiveSpeakers);
             this.AttachDelegate("ActiveWhispers", () => Volatile.Read(ref _telemetrySnapshot).ActiveWhispers);
-            this.AttachDelegate("IsUserAlertActive", () => Volatile.Read(ref _telemetrySnapshot).IsUserAlertActive);
-            this.AttachDelegate("LastUserAlertText", () => Volatile.Read(ref _telemetrySnapshot).LastUserAlertText);
-            this.AttachDelegate("LastUserAlertType", () => Volatile.Read(ref _telemetrySnapshot).LastUserAlertType);
-            this.AttachDelegate("LastUserAlertName", () => Volatile.Read(ref _telemetrySnapshot).LastUserAlertName);
+            this.AttachDelegate("IsUserAlertActive", () => _isUserAlertActive);
+            this.AttachDelegate("LastUserAlertText", () => _lastUserAlertText);
+            this.AttachDelegate("LastUserAlertType", () => _lastUserAlertType);
+            this.AttachDelegate("LastUserAlertName", () => _lastUserAlertName);
 
             // Register SimHub Events for triggers/alerts
             this.AddEvent("OnUserJoined"); // Triggered when another user joins your channel
@@ -252,17 +254,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 return;
             }
 
-            string alertText;
-            string alertType;
-            string alertName;
-            bool alertActive;
-            lock (_alertLock)
-            {
-                alertText = _lastUserAlertText;
-                alertType = _lastUserAlertType;
-                alertName = _lastUserAlertName;
-                alertActive = _isUserAlertActive;
-            }
 
             var users = service.Users.Values.ToList();
             var channelUsers = users
@@ -290,11 +281,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 channelName,
                 string.Join("\n", channelUsers),
                 string.Join("\n", activeSpeakers),
-                string.Join("\n", activeWhispers),
-                alertActive,
-                alertText,
-                alertType,
-                alertName);
+                string.Join("\n", activeWhispers));
+
             Volatile.Write(ref _telemetrySnapshot, snapshot);
         }
 

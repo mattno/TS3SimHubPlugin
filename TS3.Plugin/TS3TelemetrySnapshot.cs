@@ -10,11 +10,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             string channelName,
             string channelUsers,
             string activeSpeakers,
-            string activeWhispers,
-            bool isUserAlertActive,
-            string lastUserAlertText,
-            string lastUserAlertType,
-            string lastUserAlertName)
+            string activeWhispers)
         {
             ClientQueryEndpoint = clientQueryEndpoint;
             ClientQueryConnected = clientQueryConnected;
@@ -24,10 +20,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             ChannelUsers = channelUsers;
             ActiveSpeakers = activeSpeakers;
             ActiveWhispers = activeWhispers;
-            IsUserAlertActive = isUserAlertActive;
-            LastUserAlertText = lastUserAlertText;
-            LastUserAlertType = lastUserAlertType;
-            LastUserAlertName = lastUserAlertName;
         }
 
         public string ClientQueryEndpoint { get; }
@@ -38,9 +30,5 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         public string ChannelUsers { get; }
         public string ActiveSpeakers { get; }
         public string ActiveWhispers { get; }
-        public bool IsUserAlertActive { get; }
-        public string LastUserAlertText { get; }
-        public string LastUserAlertType { get; }
-        public string LastUserAlertName { get; }
     }
 }
