@@ -12,8 +12,7 @@ namespace TS3.Plugin.Tests
         {
             var settings = new TS3PluginSettings();
 
-            Assert.AreEqual("127.0.0.1", settings.Host);
-            Assert.AreEqual(25639, settings.Port);
+            Assert.AreEqual("127.0.0.1:25639", settings.ClientQueryEndpoint);
             Assert.AreEqual(string.Empty, settings.ApiKey);
         }
 
@@ -22,8 +21,7 @@ namespace TS3.Plugin.Tests
         {
             var settings = new TS3PluginSettings
             {
-                Host = "localhost",
-                Port = 25639,
+                ClientQueryEndpoint = "localhost:25639",
                 ApiKey = "client-query-key"
             };
 
@@ -31,26 +29,39 @@ namespace TS3.Plugin.Tests
         }
 
         [DataTestMethod]
-        [DataRow(null, 25639, "key", "host")]
-        [DataRow("", 25639, "key", "host")]
-        [DataRow("   ", 25639, "key", "host")]
-        [DataRow("localhost", 0, "key", "port")]
-        [DataRow("localhost", 65536, "key", "port")]
-        [DataRow("localhost", 25639, null, "API key")]
-        [DataRow("localhost", 25639, "", "API key")]
-        [DataRow("localhost", 25639, "   ", "API key")]
-        public void Validate_RejectsInvalidSettings(string host, int port, string apiKey, string expectedMessagePart)
+        [DataRow(null, "key", "host and port")]
+        [DataRow("", "key", "host and port")]
+        [DataRow("   ", "key", "host and port")]
+        [DataRow("localhost", "key", "host:port")]
+        [DataRow("localhost:0", "key", "port")]
+        [DataRow("localhost:65536", "key", "port")]
+        [DataRow("localhost:25639", null, "API key")]
+        [DataRow("localhost:25639", "", "API key")]
+        [DataRow("localhost:25639", "   ", "API key")]
+        public void Validate_RejectsInvalidSettings(string clientQueryHost, string apiKey, string expectedMessagePart)
         {
             var settings = new TS3PluginSettings
             {
-                Host = host,
-                Port = port,
+                ClientQueryEndpoint = clientQueryHost,
                 ApiKey = apiKey
             };
 
             var exception = Assert.ThrowsException<InvalidOperationException>(() => settings.Validate());
 
             StringAssert.Contains(exception.Message, expectedMessagePart);
+        }
+
+        [DataTestMethod]
+        [DataRow("localhost:25639", "localhost", 25639)]
+        [DataRow("[::1]:25639", "::1", 25639)]
+        public void ParseEndpoint_SplitsHostAndPort(string value, string expectedHost, int expectedPort)
+        {
+            var settings = new TS3PluginSettings { ClientQueryEndpoint = value };
+
+            settings.ParseEndpoint(out var host, out var port);
+
+            Assert.AreEqual(expectedHost, host);
+            Assert.AreEqual(expectedPort, port);
         }
     }
 }

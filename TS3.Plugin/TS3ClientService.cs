@@ -48,6 +48,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         internal TS3ClientState Current { get; } = new TS3ClientState();
 
         public event EventHandler<TS3UserEventArgs> UserEvent;
+        public event EventHandler StateChanged;
 
         private void OnUserJoined(int clientId, string nickname)
         {
@@ -61,6 +62,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public TS3ClientService()
         {
+            Current.StateChanged += CurrentStateChanged;
             _notificationHandlers = new Dictionary<string, Func<TS3NotificationResult, CancellationToken, Task>>(StringComparer.OrdinalIgnoreCase)
             {
                 { "notifyconnectstatuschange", HandleConnectStatusChangeAsync },
@@ -72,6 +74,11 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             };
         }
 
+        private void CurrentStateChanged(object sender, EventArgs e)
+        {
+            StateChanged?.Invoke(this, e);
+        }
+
         public ConcurrentDictionary<int, TS3User> Users { get; } = new ConcurrentDictionary<int, TS3User>();
 
         public async Task StartAsync(string host, int port, string apiKey)
@@ -80,7 +87,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             try
             {
                 Stop();
-                Current.Host = host ?? string.Empty;
+                Current.ClientQueryEndpoint = $"{host}:{port}";
                 Current.Retrying = true;
                 _cancellationSource = new CancellationTokenSource();
 
@@ -108,7 +115,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
                             await ConnectWithCancellationAsync(_session.Client, host, port, sessionToken);
                             TS3Log.Debug($"{nameof(StartAsync)} - Connected to {host}:{port}");
-                            Current.Connected = true;
+                            Current.ClientQueryConnected = true;
                             Current.Retrying = false;
 
                             var stream = _session.Client.GetStream();
@@ -128,11 +135,11 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                             var authReply = await ExecuteCommandAsync($"auth apikey={apiKey}", sessionToken);
                             if (!authReply.Success)
                             {
-                                Current.Authenticated = false;
+                                Current.ClientQueryAuthenticated = false;
                                 TS3Log.Debug($"{nameof(StartAsync)} - Authentication failed (Error #{authReply.ErrorId}: '{authReply.ErrorMsg}'). Next attempt in {retryDelay.TotalSeconds:0.#}s...");
                                 throw new TS3CommandException("auth", authReply.ErrorId, authReply.ErrorMsg);
                             }
-                            Current.Authenticated = true;
+                            Current.ClientQueryAuthenticated = true;
 
                             await SetupNotificationsAsync(sessionToken);
                             await SyncCurrentStateAsync(sessionToken);
@@ -394,7 +401,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 return;
             }
-            Current.ServerName = (serverInfoResult.TryGetString("virtualserver_name", out var serverName) ? serverName : string.Empty)
+            Current.VirtualServer = (serverInfoResult.TryGetString("virtualserver_name", out var serverName) ? serverName : string.Empty)
                 + ":" + (serverInfoResult.TryGetInt("virtualserver_port", out var serverPort) ? serverPort : -1);
         }
 

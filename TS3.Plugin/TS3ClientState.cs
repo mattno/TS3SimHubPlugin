@@ -1,71 +1,116 @@
+using System;
+
 namespace mattno.plugins.ts3.TeamSpeakIntegration
 {
 
     public sealed class TS3ClientState
     {
         private readonly object _sync = new object();
-        private string _host = string.Empty;
+        private string _clientQueryHost = string.Empty;
         private bool _connected;
         private bool _retrying;
         private int _schandlerId;
-        private bool _authenticated;
-        private string _serverName;
+        private bool _clientQueryAuthenticated;
+        private string _virtualServer;
         private int _myClientId;
         private int _myChannelId;
         private string _myChannelName;
 
-        public string Host
+        public event System.EventHandler StateChanged;
+
+        public string ClientQueryEndpoint
         {
-            get { lock (_sync) return _host; }
-            internal set { lock (_sync) _host = value; }
+            get { lock (_sync) return _clientQueryHost; }
+            internal set
+            {
+                if (SetValue(ref _clientQueryHost, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
-        public bool Connected
+        public bool ClientQueryConnected
         {
             get { lock (_sync) return _connected; }
-            internal set { lock (_sync) _connected = value; }
+            internal set
+            {
+                if (SetValue(ref _connected, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
         internal bool Retrying
         {
             get { lock (_sync) return _retrying; }
-            set { lock (_sync) _retrying = value; }
+            set
+            {
+                if (SetValue(ref _retrying, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
         public int SchandlerId
         {
             get { lock (_sync) return _schandlerId; }
-            internal set { lock (_sync) _schandlerId = value; }
+            internal set
+            {
+                if (SetValue(ref _schandlerId, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
-        public bool Authenticated
+        public bool ClientQueryAuthenticated
         {
-            get { lock (_sync) return _authenticated; }
-            internal set { lock (_sync) _authenticated = value; }
+            get { lock (_sync) return _clientQueryAuthenticated; }
+            internal set
+            {
+                if (SetValue(ref _clientQueryAuthenticated, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
-        public string ServerName
+        public string VirtualServer
         {
-            get { lock (_sync) return _serverName; }
-            internal set { lock (_sync) _serverName = value; }
+            get { lock (_sync) return _virtualServer; }
+            internal set
+            {
+                if (SetValue(ref _virtualServer, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
         public int MyClientId
         {
             get { lock (_sync) return _myClientId; }
-            internal set { lock (_sync) _myClientId = value; }
+            internal set
+            {
+                if (SetValue(ref _myClientId, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
         public int MyChannelId
         {
             get { lock (_sync) return _myChannelId; }
-            internal set { lock (_sync) _myChannelId = value; }
+            internal set
+            {
+                if (SetValue(ref _myChannelId, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
         }
 
         public string MyChannelName
         {
             get { lock (_sync) return _myChannelName; }
-            internal set { lock (_sync) _myChannelName = value; }
+            internal set
+            {
+                if (SetValue(ref _myChannelName, value)) StateChanged?.Invoke(this, System.EventArgs.Empty);
+            }
+        }
+
+        private bool SetValue<T>(ref T field, T value)
+        {
+            lock (_sync)
+            {
+                if (Equals(field, value))
+                {
+                    return false;
+                }
+
+                field = value;
+                return true;
+            }
         }
 
         public TS3ClientState()
@@ -75,8 +120,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         internal void Disconnect()
         {
-            Connected = false;
-            Authenticated = false;
+            ClientQueryConnected = false;
+            ClientQueryAuthenticated = false;
             SchandlerId = -1;
             DisconnectFromServer();
         }
@@ -84,7 +129,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         internal void DisconnectFromServer()
         {
             DisconnectFromChannel();
-            ServerName = string.Empty;
+            VirtualServer = string.Empty;
             MyClientId = -1;
         }
 

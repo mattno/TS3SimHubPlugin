@@ -1,7 +1,6 @@
 using System;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -11,14 +10,14 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
     {
         private readonly TS3PluginSettings _settings;
         private readonly Action<TS3PluginSettings> _applySettings;
-        private readonly TextBox _hostTextBox;
-        private readonly TextBox _portTextBox;
+        private readonly TextBox _clientQueryEndpointTextBox;
         private readonly PasswordBox _apiKeyBox;
         private readonly TextBlock _messageTextBlock;
         private readonly TS3ClientService _service;
         private readonly Ellipse _statusIcon;
         private readonly TextBlock _statusTextBlock;
-        private readonly DispatcherTimer _statusTimer;
+        private readonly TextBlock _serverTextBlock;
+        private readonly TextBlock _channelTextBlock;
 
         public TS3SettingsControl(
             TS3PluginSettings settings,
@@ -41,15 +40,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            AddLabel(grid, "Host", 0);
-            _hostTextBox = AddTextBox(grid, _settings.Host, 0);
+            AddLabel(grid, "ClientQuery endpoint", 0);
+            _clientQueryEndpointTextBox = AddTextBox(grid, _settings.ClientQueryEndpoint, 0);
 
-            AddLabel(grid, "Port", 1);
-            _portTextBox = AddTextBox(grid, _settings.Port.ToString(), 1);
-
-            AddLabel(grid, "API key", 2);
+            AddLabel(grid, "API key", 1);
             _apiKeyBox = new PasswordBox { Password = _settings.ApiKey, Margin = new Thickness(4) };
-            Grid.SetRow(_apiKeyBox, 2);
+            Grid.SetRow(_apiKeyBox, 1);
             Grid.SetColumn(_apiKeyBox, 1);
             grid.Children.Add(_apiKeyBox);
 
@@ -61,7 +57,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 Margin = new Thickness(4)
             };
             saveButton.Click += SaveButtonClick;
-            Grid.SetRow(saveButton, 3);
+            Grid.SetRow(saveButton, 2);
             Grid.SetColumn(saveButton, 1);
             grid.Children.Add(saveButton);
 
@@ -78,16 +74,16 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 Margin = new Thickness(4),
                 Foreground = System.Windows.Media.Brushes.Gray
             };
-            Grid.SetRow(instructions, 4);
+             Grid.SetRow(instructions, 3);
             Grid.SetColumn(instructions, 1);
             grid.Children.Add(instructions);
 
             _messageTextBlock = new TextBlock { Margin = new Thickness(4), Foreground = System.Windows.Media.Brushes.Gray };
-            Grid.SetRow(_messageTextBlock, 5);
+            Grid.SetRow(_messageTextBlock, 4);
             Grid.SetColumn(_messageTextBlock, 1);
             grid.Children.Add(_messageTextBlock);
 
-            AddLabel(grid, "Status", 6);
+            AddLabel(grid, "Status", 5);
             var statusPanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -98,14 +94,18 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             _statusTextBlock = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
             statusPanel.Children.Add(_statusIcon);
             statusPanel.Children.Add(_statusTextBlock);
-            Grid.SetRow(statusPanel, 6);
+            Grid.SetRow(statusPanel, 5);
             Grid.SetColumn(statusPanel, 1);
             grid.Children.Add(statusPanel);
 
+            AddLabel(grid, "Server", 6);
+            _serverTextBlock = AddValueTextBlock(grid, 6);
+
+            AddLabel(grid, "Channel", 7);
+            _channelTextBlock = AddValueTextBlock(grid, 7);
+
             Content = grid;
 
-            _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-            _statusTimer.Tick += StatusTimerTick;
             Loaded += SettingsControlLoaded;
             Unloaded += SettingsControlUnloaded;
             UpdateStatus();
@@ -128,19 +128,26 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             return textBox;
         }
 
+        private static TextBlock AddValueTextBlock(Grid grid, int row)
+        {
+            var textBlock = new TextBlock
+            {
+                Text = string.Empty,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(4),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetRow(textBlock, row);
+            Grid.SetColumn(textBlock, 1);
+            grid.Children.Add(textBlock);
+            return textBlock;
+        }
+
         private void SaveButtonClick(object sender, RoutedEventArgs e)
         {
-            if (!int.TryParse(_portTextBox.Text, out var port))
-            {
-                _messageTextBlock.Text = "Port must be a number between 1 and 65535.";
-                _messageTextBlock.Background = Brushes.Red;
-                return;
-            }
-
             var settings = new TS3PluginSettings
             {
-                Host = _hostTextBox.Text?.Trim(),
-                Port = port,
+                ClientQueryEndpoint = _clientQueryEndpointTextBox.Text?.Trim(),
                 ApiKey = _apiKeyBox.Password
             };
 
@@ -162,36 +169,55 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private void SettingsControlLoaded(object sender, RoutedEventArgs e)
         {
-            _statusTimer.Start();
+            _service.StateChanged += ServiceStateChanged;
             UpdateStatus();
         }
 
         private void SettingsControlUnloaded(object sender, RoutedEventArgs e)
         {
-            _statusTimer.Stop();
+            _service.StateChanged -= ServiceStateChanged;
         }
 
-        private void StatusTimerTick(object sender, EventArgs e)
+        private void ServiceStateChanged(object sender, EventArgs e)
         {
-            UpdateStatus();
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                UpdateStatus();
+            }
+            else
+            {
+                Dispatcher.BeginInvoke(new Action(UpdateStatus));
+            }
         }
 
         private void UpdateStatus()
         {
-            if (_service.Current.Connected && _service.Current.Authenticated && !string.IsNullOrEmpty(_service.Current.ServerName))
+            _serverTextBlock.Text = string.IsNullOrEmpty(_service.Current.VirtualServer)
+                ? "Not connected to a TeamSpeak server"
+                : _service.Current.VirtualServer;
+            _channelTextBlock.Text = string.IsNullOrEmpty(_service.Current.MyChannelName)
+                ? "Not connected to a channel"
+                : _service.Current.MyChannelName;
+
+            if (_service.Current.ClientQueryConnected && _service.Current.ClientQueryAuthenticated && !string.IsNullOrEmpty(_service.Current.VirtualServer))
             {
                 _statusIcon.Fill = Brushes.LimeGreen;
                 _statusTextBlock.Text = "Connected and authenticated";
             }
-            else if (_service.Current.Connected && !_service.Current.Authenticated)
+            else if (_service.Current.ClientQueryConnected && !_service.Current.ClientQueryAuthenticated)
             {
                 _statusIcon.Fill = Brushes.Goldenrod;
                 _statusTextBlock.Text = "Connected to ClientQuery but not authenticated (check API key)";
             }
-            else if (_service.Current.Connected)
+            else if (_service.Current.ClientQueryConnected)
             {
                 _statusIcon.Fill = Brushes.Goldenrod;
-                _statusTextBlock.Text = "Connected to ClientQuery; Not connected to any TeamSpeak server";
+                _statusTextBlock.Text = "Connected to ClientQuery";
             }
             else if (_service.Current.Retrying)
             {

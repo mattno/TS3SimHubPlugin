@@ -21,9 +21,9 @@ namespace TS3.Plugin.Tests
             {
                 Assert.AreEqual(0, service.Users.Count);
                 var state = Current(service);
-                Assert.IsFalse((bool)Property(state, "Connected"));
+                Assert.IsFalse((bool)Property(state, "ClientQueryConnected"));
                 Assert.AreEqual(-1, (int)Property(state, "MyChannelId"));
-                Assert.AreEqual(string.Empty, Property(state, "Host"));
+                Assert.AreEqual(string.Empty, Property(state, "ClientQueryEndpoint"));
             }
         }
 
@@ -158,10 +158,10 @@ namespace TS3.Plugin.Tests
         {
             var service = new TS3ClientService();
             service.Users[7] = new TS3User { ClientId = 7 };
-            SetState(service, "Connected", true);
+                SetState(service, "ClientQueryConnected", true);
             service.Dispose();
             Assert.AreEqual(0, service.Users.Count);
-            Assert.IsFalse((bool)Property(Current(service), "Connected"));
+                Assert.IsFalse((bool)Property(Current(service), "ClientQueryConnected"));
         }
 
         [TestMethod]
@@ -272,11 +272,11 @@ namespace TS3.Plugin.Tests
             using (var service = new TS3ClientService())
             {
                 service.Users[3] = new TS3User { ClientId = 3 };
-                SetState(service, "ServerName", "server:9987");
+                SetState(service, "VirtualServer", "server:9987");
                 await InvokeTask(service, "HandleConnectStatusChangeAsync",
                     new TS3NotificationResult("notifyconnectstatuschange status=disconnected"), CancellationToken.None);
                 Assert.AreEqual(0, service.Users.Count);
-                Assert.AreEqual(string.Empty, Property(Current(service), "ServerName"));
+                Assert.AreEqual(string.Empty, Property(Current(service), "VirtualServer"));
             }
         }
 
@@ -348,7 +348,7 @@ namespace TS3.Plugin.Tests
         }
 
         [TestMethod]
-        public async Task ServerRefresh_StoresServerName()
+        public async Task ServerRefresh_StoresVirtualServer()
         {
             using (var service = new TS3ClientService())
             {
@@ -358,7 +358,7 @@ namespace TS3.Plugin.Tests
                 Invoke(reply, "Done", "error id=0 msg=ok");
                 Queue(session, "CommandReplies").Push(reply);
                 await InvokeTask(service, "RefreshServerInfoAsync", CancellationToken.None);
-                Assert.AreEqual("Test:9987", Property(Current(service), "ServerName"));
+                Assert.AreEqual("Test:9987", Property(Current(service), "VirtualServer"));
             }
         }
 

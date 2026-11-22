@@ -46,10 +46,10 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             _ts3Service.UserEvent += HandleUserEvent;
 
             // Register connection & channel properties
-            this.AttachDelegate("Host", () => _ts3Service?.Current.Host ?? string.Empty);
-            this.AttachDelegate("Connected", () => _ts3Service?.Current.Connected ?? false);
-            this.AttachDelegate("Authenticated", () => _ts3Service?.Current.Authenticated ?? false);
-            this.AttachDelegate("ServerName", () => _ts3Service?.Current.ServerName ?? string.Empty);
+            this.AttachDelegate("ClientQueryEndpoint", () => _ts3Service?.Current.ClientQueryEndpoint ?? string.Empty);
+            this.AttachDelegate("ClientQueryConnected", () => _ts3Service?.Current.ClientQueryConnected ?? false);
+            this.AttachDelegate("ClientQueryAuthenticated", () => _ts3Service?.Current.ClientQueryAuthenticated ?? false);
+            this.AttachDelegate("VirtualServer", () => _ts3Service?.Current.VirtualServer ?? string.Empty);
             this.AttachDelegate("ChannelName", () => (_ts3Service?.Current.MyChannelName ?? string.Empty) + (_ts3Service?.Users.Count() > 0 ? " (" + _ts3Service?.Users.Count() + " clients)" : ""));
 
             // Register talk & user properties
@@ -238,7 +238,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private void StartService()
         {
-            _serviceTask = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
+            Settings.ParseEndpoint(out var host, out var port);
+            _serviceTask = _ts3Service.StartAsync(host, port, Settings.ApiKey);
             _ = ObserveServiceTaskAsync(_serviceTask);
         }
 

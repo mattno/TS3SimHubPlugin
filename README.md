@@ -41,8 +41,7 @@ The plugin communicates with the TeamSpeak 3 desktop client through the **Client
 
 1. In SimHub, open the **TeamSpeak 3** plugin settings tab.
 2. Enter the connection details:
-   - **Host**: `127.0.0.1` (or the IP of the machine running TS3).
-   - **Port**: `25639` (default TS3 ClientQuery port).
+    - **ClientQuery host**: `127.0.0.1:25639` (or the host and port of the machine running TS3).
    - **API key**: Your TeamSpeak 3 ClientQuery API Key.
 3. Click **Save**. The plugin stops the current session, saves the settings, and starts a new connection using the supplied values.
 
@@ -56,10 +55,10 @@ The plugin registers the following properties under the `TS3SimHubPlugin` catego
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `Host` | `string` | Configured ClientQuery host IP address (e.g., `127.0.0.1`). |
-| `Connected` | `bool` | `true` if connected to the TS3 ClientQuery socket. |
-| `Authenticated` | `bool` | `true` if successfully authenticated with the ClientQuery API key. |
-| `ServerName` | `string` | Name and virtual port of the active TeamSpeak server (e.g., `Community Server:9987`). |
+| `ClientQueryHost` | `string` | Configured ClientQuery endpoint including host and port (e.g., `127.0.0.1:25639`). |
+| `ClientQueryConnected` | `bool` | `true` if connected to the TS3 ClientQuery socket. |
+| `ClientQueryAuthenticated` | `bool` | `true` if successfully authenticated with the ClientQuery API key. |
+| `VirtualServer` | `string` | Name and virtual port of the active TeamSpeak virtual server (e.g., `Community Server:9987`). |
 | `ChannelName` | `string` | Name of your current channel with participant count (e.g., `Lobby (4 clients)`). |
 | `ChannelUsers` | `string` | Newline-separated (`\n`) list of all nicknames in your channel. |
 | `ActiveSpeakers` | `string` | Newline-separated (`\n`) list of nicknames currently talking in the channel (excluding incoming whispers). |
