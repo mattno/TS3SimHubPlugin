@@ -67,14 +67,14 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                        "1. Install the ClientQuery addon for the TeamSpeak 3 client.\n" +
                        "2. In TeamSpeak 3, open Tools > Options > Addons, select ClientQuery, and click Settings.\n" +
                        "3. Enable ClientQuery, configure its API key, and copy that key here.\n" +
-                       "4. Use the local ClientQuery host (usually 127.0.0.1) and port configured by the addon " +
+                       "4. Use the local ClientQuery endpoint (usually 127.0.0.1:25639) and port configured by the addon " +
                        "(usually 25639). Do not use the TeamSpeak voice or ServerQuery port.\n" +
                        "5. Click Save to connect.",
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(4),
                 Foreground = System.Windows.Media.Brushes.Gray
             };
-             Grid.SetRow(instructions, 3);
+            Grid.SetRow(instructions, 3);
             Grid.SetColumn(instructions, 1);
             grid.Children.Add(instructions);
 

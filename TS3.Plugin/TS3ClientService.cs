@@ -49,6 +49,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public event EventHandler<TS3UserEventArgs> UserEvent;
         public event EventHandler StateChanged;
+        public event EventHandler TelemetryChanged;
 
         private void OnUserJoined(int clientId, string nickname)
         {
@@ -143,6 +144,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
                             await SetupNotificationsAsync(sessionToken);
                             await SyncCurrentStateAsync(sessionToken);
+                            OnTelemetryChanged();
                             var notificationLoop = ReadNotificationsLoopAsync(sessionToken);
                             sessionWasConnected = true;
 
@@ -602,6 +604,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         try
                         {
                             await handler(notificationResult, token);
+                            OnTelemetryChanged();
                         }
                         catch (Exception ex) when (!(ex is OperationCanceledException))
                         {
@@ -619,6 +622,18 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 // Normal shutdown when session cancels
             }
             TS3Log.Debug($"{nameof(ReadNotificationsLoopAsync)} - Loop ended.");
+        }
+
+        private void OnTelemetryChanged()
+        {
+            try
+            {
+                TelemetryChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                TS3Log.Error("Failed to notify telemetry listeners.", ex);
+            }
         }
 
         private async Task HandleConnectStatusChangeAsync(TS3NotificationResult notificationResult, CancellationToken token)
@@ -805,7 +820,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
                 if (_session.CurrentCommand != null)
                 {
-                    TS3Log.Warn($"{nameof(ExecuteCommandAsync)} - Command '{command}' not emptyis waiting for the previous command '{_session.CurrentCommand.Command}' to complete.");
+                    TS3Log.Warn($"{nameof(ExecuteCommandAsync)} - Command '{command}' not empty, waiting for the previous command '{_session.CurrentCommand.Command}' to complete.");
                 }
                 _session.CurrentCommand = new TS3Command
                 {

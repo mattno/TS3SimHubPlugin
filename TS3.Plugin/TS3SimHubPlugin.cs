@@ -1,5 +1,4 @@
 ﻿using GameReaderCommon;
-using mattno.plugins.ts3.TeamSpeakIntegration;
 using SimHub.Plugins;
 using System;
 using System.Collections.Generic;
@@ -14,13 +13,14 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
     [PluginAuthor("mattno (c) 2026")]
     public class TS3SimHubPlugin : IPlugin, IWPFSettings
     {
-        private static readonly string mic = "🎤";
+        private static readonly string Microphone = "🎤";
 
         public TS3PluginSettings Settings;
         public PluginManager PluginManager { get; set; }
 
         private TS3ClientService _ts3Service;
         private Task _serviceTask;
+        private TS3TelemetrySnapshot _telemetrySnapshot;
 
         private string _lastUserAlertText = string.Empty;
         private string _lastUserAlertType = string.Empty;
@@ -45,29 +45,19 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             _ts3Service = new TS3ClientService();
             _ts3Service.UserEvent += HandleUserEvent;
 
-            // Register connection & channel properties
-            this.AttachDelegate("ClientQueryEndpoint", () => _ts3Service?.Current.ClientQueryEndpoint ?? string.Empty);
-            this.AttachDelegate("ClientQueryConnected", () => _ts3Service?.Current.ClientQueryConnected ?? false);
-            this.AttachDelegate("ClientQueryAuthenticated", () => _ts3Service?.Current.ClientQueryAuthenticated ?? false);
-            this.AttachDelegate("VirtualServer", () => _ts3Service?.Current.VirtualServer ?? string.Empty);
-            this.AttachDelegate("ChannelName", () => (_ts3Service?.Current.MyChannelName ?? string.Empty) + (_ts3Service?.Users.Count() > 0 ? " (" + _ts3Service?.Users.Count() + " clients)" : ""));
-
-            // Register talk & user properties
-            this.AttachDelegate("ChannelUsers", () => string.Join("\n", _ts3Service?.Users.Values
-                .Select(u => u.Nickname).OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                ?? Enumerable.Empty<string>()));
-            this.AttachDelegate("ActiveSpeakers", () => string.Join("\n", _ts3Service?.Users.Values.Where(u => u.IsTalking
-                && !u.IsReceivedWhisper).Select(u => mic + u.Nickname).OrderBy(n => n, StringComparer.OrdinalIgnoreCase) 
-                ?? Enumerable.Empty<string>()));
-            this.AttachDelegate("ActiveWhispers", () => string.Join("\n", _ts3Service?.Users.Values.Where(u => u.IsTalking
-                && u.IsReceivedWhisper).Select(u => mic + u.Nickname).OrderBy(n => n, StringComparer.OrdinalIgnoreCase) 
-                ?? Enumerable.Empty<string>()));
-
-            // Register user alert & animation properties
-            this.AttachDelegate("IsUserAlertActive", () => _isUserAlertActive);
-            this.AttachDelegate("LastUserAlertText", () => _lastUserAlertText);
-            this.AttachDelegate("LastUserAlertType", () => _lastUserAlertType);
-            this.AttachDelegate("LastUserAlertName", () => _lastUserAlertName);
+            // Register connection, channel, talk, user, and alert properties.
+            this.AttachDelegate("ClientQueryEndpoint", () => Volatile.Read(ref _telemetrySnapshot).ClientQueryEndpoint);
+            this.AttachDelegate("ClientQueryConnected", () => Volatile.Read(ref _telemetrySnapshot).ClientQueryConnected);
+            this.AttachDelegate("ClientQueryAuthenticated", () => Volatile.Read(ref _telemetrySnapshot).ClientQueryAuthenticated);
+            this.AttachDelegate("VirtualServer", () => Volatile.Read(ref _telemetrySnapshot).VirtualServer);
+            this.AttachDelegate("ChannelName", () => Volatile.Read(ref _telemetrySnapshot).ChannelName);
+            this.AttachDelegate("ChannelUsers", () => Volatile.Read(ref _telemetrySnapshot).ChannelUsers);
+            this.AttachDelegate("ActiveSpeakers", () => Volatile.Read(ref _telemetrySnapshot).ActiveSpeakers);
+            this.AttachDelegate("ActiveWhispers", () => Volatile.Read(ref _telemetrySnapshot).ActiveWhispers);
+            this.AttachDelegate("IsUserAlertActive", () => Volatile.Read(ref _telemetrySnapshot).IsUserAlertActive);
+            this.AttachDelegate("LastUserAlertText", () => Volatile.Read(ref _telemetrySnapshot).LastUserAlertText);
+            this.AttachDelegate("LastUserAlertType", () => Volatile.Read(ref _telemetrySnapshot).LastUserAlertType);
+            this.AttachDelegate("LastUserAlertName", () => Volatile.Read(ref _telemetrySnapshot).LastUserAlertName);
 
             // Register SimHub Events for triggers/alerts
             this.AddEvent("OnUserJoined"); // Triggered when another user joins your channel
@@ -126,9 +116,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                             _currentBatchNames.Clear();
                             _currentBatchType = null;
                         }
+                        RefreshTelemetrySnapshot();
                     }
                 }, TaskScheduler.Default);
             }
+
+            RefreshTelemetrySnapshot();
 
             // Debounce SimHub event triggers so rapid bursts don't spam audio/LED notifications
             var now = DateTime.UtcNow;
@@ -181,6 +174,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             Interlocked.Exchange(ref _isEnding, 1);
             lock (_alertLock)
             {
+                _settingsLock?.Dispose();
                 _alertTimerCts?.Cancel();
                 _alertTimerCts?.Dispose();
                 _alertTimerCts = null;
@@ -193,6 +187,8 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 _lastJoinEventTime = DateTime.MinValue;
                 _lastLeaveEventTime = DateTime.MinValue;
             }
+            _ts3Service.StateChanged -= ServiceTelemetryChanged;
+            _ts3Service.TelemetryChanged -= ServiceTelemetryChanged;
             StopService();
         }
 
@@ -243,6 +239,65 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             _ = ObserveServiceTaskAsync(_serviceTask);
         }
 
+        private void ServiceTelemetryChanged(object sender, EventArgs e)
+        {
+            RefreshTelemetrySnapshot();
+        }
+
+        private void RefreshTelemetrySnapshot()
+        {
+            var service = _ts3Service;
+            if (service == null)
+            {
+                return;
+            }
+
+            string alertText;
+            string alertType;
+            string alertName;
+            bool alertActive;
+            lock (_alertLock)
+            {
+                alertText = _lastUserAlertText;
+                alertType = _lastUserAlertType;
+                alertName = _lastUserAlertName;
+                alertActive = _isUserAlertActive;
+            }
+
+            var users = service.Users.Values.ToList();
+            var channelUsers = users
+                .Select(user => user.Nickname ?? string.Empty)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase);
+            var activeSpeakers = users
+                .Where(user => user.IsTalking && !user.IsReceivedWhisper)
+                .Select(user => Microphone + (user.Nickname ?? string.Empty))
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase);
+            var activeWhispers = users
+                .Where(user => user.IsTalking && user.IsReceivedWhisper)
+                .Select(user => Microphone + (user.Nickname ?? string.Empty))
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase);
+            var channelName = service.Current.MyChannelName ?? string.Empty;
+            if (users.Count > 0)
+            {
+                channelName += $" ({users.Count} clients)";
+            }
+
+            var snapshot = new TS3TelemetrySnapshot(
+                service.Current.ClientQueryEndpoint ?? string.Empty,
+                service.Current.ClientQueryConnected,
+                service.Current.ClientQueryAuthenticated,
+                service.Current.VirtualServer ?? string.Empty,
+                channelName,
+                string.Join("\n", channelUsers),
+                string.Join("\n", activeSpeakers),
+                string.Join("\n", activeWhispers),
+                alertActive,
+                alertText,
+                alertType,
+                alertName);
+            Volatile.Write(ref _telemetrySnapshot, snapshot);
+        }
+
         private async Task ObserveServiceTaskAsync(Task serviceTask)
         {
             try
@@ -264,7 +319,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             {
                 return;
             }
-
             try
             {
                 _ts3Service.Dispose();
@@ -279,7 +333,6 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             finally
             {
                 _serviceTask = null;
-                _ts3Service.Dispose();
             }
         }
 
