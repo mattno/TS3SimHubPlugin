@@ -292,7 +292,7 @@ namespace TS3.Plugin.Tests
                     StopLine = "error "
                 }, null);
                 var sessionCts = new CancellationTokenSource();
-                await InvokeTask(service, "ReadLoopAsync", sessionCts.Token, sessionCts);
+                await InvokeTask(service, "ReadLoopAsync", session, sessionCts.Token, sessionCts);
                 Assert.AreEqual(1, Queue(session, "Notifications").Count);
                 Assert.AreEqual(1, Queue(session, "CommandReplies").Count);
             }

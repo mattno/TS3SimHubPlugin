@@ -20,6 +20,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
         public PluginManager PluginManager { get; set; }
 
         private TS3ClientService _ts3Service;
+        private Task _serviceTask;
 
         private string _lastUserAlertText = string.Empty;
         private string _lastUserAlertType = string.Empty;
@@ -52,11 +53,15 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             this.AttachDelegate("ChannelName", () => (_ts3Service?.Current.MyChannelName ?? string.Empty) + (_ts3Service?.Users.Count() > 0 ? " (" + _ts3Service?.Users.Count() + " clients)" : ""));
 
             // Register talk & user properties
-            this.AttachDelegate("ChannelUsers", () => string.Join("\n", _ts3Service?.Users.Values.Select(u => u.Nickname) ?? Enumerable.Empty<string>()));
+            this.AttachDelegate("ChannelUsers", () => string.Join("\n", _ts3Service?.Users.Values
+                .Select(u => u.Nickname).OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                ?? Enumerable.Empty<string>()));
             this.AttachDelegate("ActiveSpeakers", () => string.Join("\n", _ts3Service?.Users.Values.Where(u => u.IsTalking
-                && !u.IsReceivedWhisper).Select(u => mic + u.Nickname) ?? Enumerable.Empty<string>()));
+                && !u.IsReceivedWhisper).Select(u => mic + u.Nickname).OrderBy(n => n, StringComparer.OrdinalIgnoreCase) 
+                ?? Enumerable.Empty<string>()));
             this.AttachDelegate("ActiveWhispers", () => string.Join("\n", _ts3Service?.Users.Values.Where(u => u.IsTalking
-                && u.IsReceivedWhisper).Select(u => mic + u.Nickname) ?? Enumerable.Empty<string>()));
+                && u.IsReceivedWhisper).Select(u => mic + u.Nickname).OrderBy(n => n, StringComparer.OrdinalIgnoreCase) 
+                ?? Enumerable.Empty<string>()));
 
             // Register user alert & animation properties
             this.AttachDelegate("IsUserAlertActive", () => _isUserAlertActive);
@@ -68,7 +73,15 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             this.AddEvent("OnUserJoined"); // Triggered when another user joins your channel
             this.AddEvent("OnUserLeft"); // Triggered when another user leaves your channel
 
-            _ = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
+            try
+            {
+                Settings.Validate();
+                StartService();
+            }
+            catch (InvalidOperationException ex)
+            {
+                TS3Log.Warn($"Invalid TeamSpeak settings: {ex.Message}");
+            }
         }
 
         private void HandleUserEvent(object sender, TS3UserEventArgs e)
@@ -180,7 +193,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 _lastJoinEventTime = DateTime.MinValue;
                 _lastLeaveEventTime = DateTime.MinValue;
             }
-            _ts3Service?.Dispose();
+            StopService();
         }
 
         public System.Windows.Controls.Control GetWPFSettingsControl(PluginManager pluginManager)
@@ -198,6 +211,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                     return;
                 }
 
+                settings.Validate();
                 Settings = settings;
                 this.SaveCommonSettings("TS3Settings", Settings);
 
@@ -209,7 +223,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                 await _ts3Service.StopAsync();
                 if (Volatile.Read(ref _isEnding) == 0)
                 {
-                    _ = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
+                    StartService();
                 }
             }
             catch (Exception ex)
@@ -219,6 +233,52 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             finally
             {
                 _settingsLock.Release();
+            }
+        }
+
+        private void StartService()
+        {
+            _serviceTask = _ts3Service.StartAsync(Settings.Host, Settings.Port, Settings.ApiKey);
+            _ = ObserveServiceTaskAsync(_serviceTask);
+        }
+
+        private async Task ObserveServiceTaskAsync(Task serviceTask)
+        {
+            try
+            {
+                await serviceTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                TS3Log.Error("TeamSpeak service stopped unexpectedly.", ex);
+            }
+        }
+
+        private void StopService()
+        {
+            if (_ts3Service == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _ts3Service.Dispose();
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                TS3Log.Error("Failed to stop the TeamSpeak service.", ex);
+            }
+            finally
+            {
+                _serviceTask = null;
+                _ts3Service.Dispose();
             }
         }
 

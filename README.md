@@ -15,22 +15,24 @@ A [SimHub](https://www.simhubdash.com/) plugin that integrates with the TeamSpea
 
 ## Prerequisites & TeamSpeak 3 Setup
 
-The plugin communicates with the local TeamSpeak 3 client using TeamSpeak's built-in **ClientQuery** plugin.
+The plugin communicates with the TeamSpeak 3 desktop client through the **ClientQuery** addon. It does not use the TeamSpeak voice port or the TeamSpeak ServerQuery interface.
 
 1. Open **TeamSpeak 3**.
 2. Go to **Tools** > **Options** (or press `Alt + P`) > **Add-ons**.
-3. Under **Plugins**, locate **ClientQuery** and ensure it is **Enabled**.
+3. Under **Plugins**, locate **ClientQuery** and ensure it is **Enabled**. Install the addon first if it is not listed.
 4. Click **Settings** next to ClientQuery.
 5. Note or generate an **API Key** (you will need this for the plugin settings).
-   > **Note:** The default ClientQuery port is `25639`.
+6. Confirm the ClientQuery listening port. The default port is `25639`, but use the value shown in the ClientQuery settings if it has been changed.
+
+> **Security:** ClientQuery provides local control of the TeamSpeak client. Keep the listener bound to localhost unless remote access is specifically required, and do not share or commit the API key.
 
 ---
 
 ## Installation
 
-1. Download or build `TS3.Plugin.dll`.
+1. Download a release, or build `TS3.Plugin.dll` from source.
 2. Copy `TS3.Plugin.dll` into your SimHub installation folder (e.g., `C:\Program Files (x86)\SimHub` or your custom install directory).
-3. Start or restart **SimHub**.
+3. Start or restart **SimHub**. If SimHub was running while the DLL was copied, restart it before troubleshooting the connection.
 4. In SimHub, navigate to **Settings** > **Plugins** and ensure **TeamSpeak 3** is enabled.
 
 ---
@@ -42,7 +44,9 @@ The plugin communicates with the local TeamSpeak 3 client using TeamSpeak's buil
    - **Host**: `127.0.0.1` (or the IP of the machine running TS3).
    - **Port**: `25639` (default TS3 ClientQuery port).
    - **API key**: Your TeamSpeak 3 ClientQuery API Key.
-3. Click **Save**. The plugin will automatically connect and authenticate.
+3. Click **Save**. The plugin stops the current session, saves the settings, and starts a new connection using the supplied values.
+
+The status indicator in the settings page shows whether the plugin is connected and authenticated. A successful TCP connection does not necessarily mean that the API key was accepted.
 
 ---
 
@@ -76,18 +80,61 @@ You can bind SimHub actions, alerts, or LED profiles to these events:
 | `OnUserJoined` | Another user joins your channel. |
 | `OnUserLeft` | Another user leaves your channel. |
 
+User-alert properties remain active for approximately four seconds. Multiple join or leave notifications of the same type received during that period are combined into one alert. Event triggers are briefly debounced to avoid repeated notifications during a burst of updates.
+
+---
+
+## Troubleshooting
+
+### The plugin cannot connect
+
+- Confirm that TeamSpeak 3 is running and ClientQuery is enabled.
+- Check that the host is normally `127.0.0.1` and that the port matches the ClientQuery settings.
+- Do not enter the TeamSpeak voice port or ServerQuery port.
+- Check whether another process is already using the configured ClientQuery port.
+
+### The plugin connects but is not authenticated
+
+- Copy the ClientQuery API key again; it is case-sensitive.
+- Confirm that the key belongs to the TeamSpeak client and not to a TeamSpeak server query account.
+- Save the settings after changing the key.
+
+### Properties are empty
+
+- Join a TeamSpeak server and a channel.
+- Verify that the plugin is both connected and authenticated.
+- Confirm that the selected channel contains the expected clients. The plugin refreshes channel and voice-state data periodically.
+
+### Building fails because SimHub assemblies are missing
+
+Set `SIMHUB_INSTALL_PATH` to the directory containing `GameReaderCommon.dll`, `SimHub.Plugins.dll`, `SimHub.Logging.dll`, `log4net.dll`, and `Newtonsoft.Json.dll`, then build again. The project copies the generated plugin to that directory after a local build when the path exists.
+
 ---
 
 ## Building from Source
 
 ### Requirements
-- [.NET SDK](https://dotnet.microsoft.com/) (targets `.NET Framework 4.8`)
-- Visual Studio 2022 or newer / MSBuild
+- Windows with [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48)
+- [.NET SDK](https://dotnet.microsoft.com/download) or Visual Studio 2022 / MSBuild
+- SimHub assemblies available in the SimHub installation directory or the repository's `libs/` directory
 
 ### Build Steps
 ```powershell
-# Restore & build solution
+# Restore and build the solution
 dotnet build TS3.Plugin.sln -c Release
 ```
 
-> **Note:** The project references SimHub assemblies (`SimHub.Plugins.dll`, `GameReaderCommon.dll`, etc.). For local builds, define the environment variable `SIMHUB_INSTALL_PATH` pointing to your SimHub installation, or use the pre-packaged reference libraries in the `libs/` folder.
+For a local build, set the environment variable before running the command, for example:
+
+```powershell
+$env:SIMHUB_INSTALL_PATH = "C:\Program Files (x86)\SimHub"
+dotnet build TS3.Plugin.sln -c Release
+```
+
+The test project can be built with the solution, but tests may require the same referenced assemblies as the plugin project.
+
+---
+
+## License
+
+See the repository license file for the applicable licensing terms.

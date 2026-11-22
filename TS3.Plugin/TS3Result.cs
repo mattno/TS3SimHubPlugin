@@ -134,12 +134,12 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
                         }
                         else if (item.Type == TS3ValueType.Bool)
                         {
-                            if (!bool.TryParse(rawValue, out var boolValue))
+                            if (!int.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
                             {
                                 matches = false;
                                 break;
                             }
-                            values[item.Name] = boolValue;
+                            values[item.Name] = intValue == 1;
                         }
                         else
                         {

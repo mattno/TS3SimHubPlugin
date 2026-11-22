@@ -16,14 +16,17 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public void Dispose()
         {
-            try { Reader?.Dispose(); } catch { }
-            Reader = null;
-
-            try { Writer?.Dispose(); } catch { }
-            Writer = null;
-
-            try { Client?.Close(); } catch { }
+            var client = Client;
             Client = null;
+            try { client?.Close(); } catch { }
+
+            var reader = Reader;
+            Reader = null;
+            try { reader?.Dispose(); } catch { }
+
+            var writer = Writer;
+            Writer = null;
+            try { writer?.Dispose(); } catch { }
 
             CommandReplies.Clear();
             Notifications.Clear();

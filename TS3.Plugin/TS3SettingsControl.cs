@@ -130,24 +130,32 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private void SaveButtonClick(object sender, RoutedEventArgs e)
         {
-            if (!int.TryParse(_portTextBox.Text, out var port) || port < 1 || port > 65535)
+            if (!int.TryParse(_portTextBox.Text, out var port))
             {
-                _messageTextBlock.Text = "Port must be between 1 and 65535.";
+                _messageTextBlock.Text = "Port must be a number between 1 and 65535.";
                 _messageTextBlock.Background = Brushes.Red;
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(_hostTextBox.Text))
+            var settings = new TS3PluginSettings
             {
-                _messageTextBlock.Text = "Host is required.";
+                Host = _hostTextBox.Text?.Trim(),
+                Port = port,
+                ApiKey = _apiKeyBox.Password
+            };
+
+            try
+            {
+                settings.Validate();
+            }
+            catch (InvalidOperationException ex)
+            {
+                _messageTextBlock.Text = ex.Message;
                 _messageTextBlock.Background = Brushes.Red;
                 return;
             }
 
-            _settings.Host = _hostTextBox.Text.Trim();
-            _settings.Port = port;
-            _settings.ApiKey = _apiKeyBox.Password;
-            _applySettings(_settings);
+            _applySettings(settings);
             _messageTextBlock.Text = default;
             _messageTextBlock.Background = default;
         }
