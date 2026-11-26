@@ -362,6 +362,264 @@ namespace TS3.Plugin.Tests
             }
         }
 
+        [TestMethod]
+        public async Task ConnectStatusNotification_Disconnected_ReturnsAllWhenUsersPresentAndServerStateWhenEmpty()
+        {
+            using (var service = new TS3ClientService())
+            {
+                service.Users[3] = new TS3User { ClientId = 3, Nickname = "Alice", IsTalking = true };
+                SetState(service, "VirtualServer", "server:9987");
+
+                var withUsersChange = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleConnectStatusChangeAsync",
+                    new TS3NotificationResult("notifyconnectstatuschange status=disconnected"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.All, withUsersChange);
+                Assert.AreEqual(0, service.Users.Count);
+
+                var withoutUsersChange = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleConnectStatusChangeAsync",
+                    new TS3NotificationResult("notifyconnectstatuschange status=disconnected"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.ServerState, withoutUsersChange);
+            }
+        }
+
+        [TestMethod]
+        public async Task ConnectStatusNotification_ConnectionEstablished_SyncsStateAndReturnsAllTelemetryChanges()
+        {
+            using (var service = new TS3ClientService())
+            {
+                var session = PrepareSession(service);
+                Queue(session, "CommandReplies").Push(SuccessReply("virtualserver_name=Test virtualserver_port=9987"));
+                Queue(session, "CommandReplies").Push(SuccessReply("clid=21 cid=10"));
+                Queue(session, "CommandReplies").Push(SuccessReply("channel_name=Lobby"));
+                Queue(session, "CommandReplies").Push(SuccessReply("clid=21 cid=10 client_nickname=Me client_flag_talking=1"));
+
+                var change = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleConnectStatusChangeAsync",
+                    new TS3NotificationResult("notifyconnectstatuschange status=connection_established"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.All, change);
+                Assert.AreEqual("Test:9987", Property(Current(service), "VirtualServer"));
+                Assert.AreEqual("Lobby", Property(Current(service), "MyChannelName"));
+                Assert.IsTrue(service.Users[21].IsTalking);
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientMovedNotification_SelfMovedToNewChannel_RefreshesAndReturnsAllTelemetryChanges()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyClientId", 21);
+                SetState(service, "MyChannelId", 10);
+                service.Users[99] = new TS3User { ClientId = 99, Nickname = "OldSpeaker", IsTalking = true };
+
+                var session = PrepareSession(service);
+                Queue(session, "CommandReplies").Push(SuccessReply("channel_name=PitLane"));
+                Queue(session, "CommandReplies").Push(SuccessReply("clid=21 cid=20 client_nickname=Me client_flag_talking=0|clid=30 cid=20 client_nickname=Bob client_flag_talking=1"));
+
+                var change = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleClientMovedAsync",
+                    new TS3NotificationResult("notifyclientmoved clid=21 ctid=20"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.All, change);
+                Assert.AreEqual(20, Property(Current(service), "MyChannelId"));
+                Assert.AreEqual("PitLane", Property(Current(service), "MyChannelName"));
+                Assert.IsFalse(service.Users.ContainsKey(99));
+                Assert.IsTrue(service.Users[30].IsTalking);
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientMovedNotification_SelfMovedToZeroChannel_ClearsChannelNameAndUsers()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyClientId", 21);
+                SetState(service, "MyChannelId", 10);
+                SetState(service, "MyChannelName", "Lobby");
+                service.Users[21] = new TS3User { ClientId = 21, Nickname = "Me", IsMyself = true };
+
+                var change = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleClientMovedAsync",
+                    new TS3NotificationResult("notifyclientmoved clid=21 ctid=0"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.All, change);
+                Assert.AreEqual(0, Property(Current(service), "MyChannelId"));
+                Assert.AreEqual(string.Empty, Property(Current(service), "MyChannelName"));
+                Assert.AreEqual(0, service.Users.Count);
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientMovedNotification_TalkingUserLeavesChannel_IncludesTalkStatusChange()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyClientId", 21);
+                SetState(service, "MyChannelId", 10);
+                service.Users[8] = new TS3User { ClientId = 8, Nickname = "Bob", IsTalking = true };
+
+                var change = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleClientMovedAsync",
+                    new TS3NotificationResult("notifyclientmoved clid=8 ctid=11"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.UserList | TelemetryChangeType.TalkStatus, change);
+                Assert.IsFalse(service.Users.ContainsKey(8));
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientMovedNotification_ExistingUserPopulatesNickname_ReturnsUserListChange()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyClientId", 21);
+                SetState(service, "MyChannelId", 10);
+                service.Users[8] = new TS3User { ClientId = 8, Nickname = string.Empty };
+
+                var change = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleClientMovedAsync",
+                    new TS3NotificationResult("notifyclientmoved clid=8 ctid=10 client_nickname=Bob"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.UserList, change);
+                Assert.AreEqual("Bob", service.Users[8].Nickname);
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientLeftViewNotification_TalkingUserLeaves_IncludesTalkStatusChange()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyClientId", 21);
+                service.Users[4] = new TS3User { ClientId = 4, Nickname = "Alice", IsTalking = true };
+
+                var change = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleClientLeftViewAsync",
+                    new TS3NotificationResult("notifyclientleftview clid=4"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.UserList | TelemetryChangeType.TalkStatus, change);
+                Assert.IsFalse(service.Users.ContainsKey(4));
+            }
+        }
+
+        [TestMethod]
+        public async Task ClientLeftViewNotification_SelfLeaves_ClearsChannelAndReturnsAllTelemetryChanges()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyClientId", 21);
+                SetState(service, "MyChannelId", 10);
+                SetState(service, "MyChannelName", "Lobby");
+                service.Users[21] = new TS3User { ClientId = 21, Nickname = "Me", IsMyself = true };
+                service.Users[22] = new TS3User { ClientId = 22, Nickname = "Other", IsTalking = true };
+
+                var change = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleClientLeftViewAsync",
+                    new TS3NotificationResult("notifyclientleftview clid=21"),
+                    CancellationToken.None);
+
+                Assert.AreEqual(TelemetryChangeType.All, change);
+                Assert.AreEqual(-1, Property(Current(service), "MyChannelId"));
+                Assert.AreEqual(string.Empty, Property(Current(service), "MyChannelName"));
+                Assert.AreEqual(0, service.Users.Count);
+            }
+        }
+
+        [TestMethod]
+        public async Task TalkStatusNotification_ReturnsTalkStatusOnlyWhenChanged()
+        {
+            using (var service = new TS3ClientService())
+            {
+                service.Users[3] = new TS3User { ClientId = 3 };
+
+                var firstChange = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleTalkStatusChangeAsync",
+                    new TS3NotificationResult("notifytalkstatuschange clid=3 status=1 isreceivedwhisper=0"),
+                    CancellationToken.None);
+                Assert.AreEqual(TelemetryChangeType.TalkStatus, firstChange);
+
+                var duplicateChange = (TelemetryChangeType)await InvokeTaskResult(
+                    service,
+                    "HandleTalkStatusChangeAsync",
+                    new TS3NotificationResult("notifytalkstatuschange clid=3 status=1 isreceivedwhisper=0"),
+                    CancellationToken.None);
+                Assert.AreEqual(TelemetryChangeType.None, duplicateChange);
+            }
+        }
+
+        [TestMethod]
+        public async Task ReadNotificationsLoop_DispatchesTelemetryChangedEventsForHandledNotifications()
+        {
+            using (var service = new TS3ClientService())
+            {
+                SetState(service, "MyChannelId", 10);
+                var session = PrepareSession(service);
+                var telemetryEvents = new ConcurrentQueue<TelemetryChangeType>();
+                service.TelemetryChanged += (sender, args) => telemetryEvents.Enqueue(args.Changes);
+
+                Queue(session, "CommandReplies").Push(SuccessReply("virtualserver_name=UpdatedServer virtualserver_port=9987"));
+                Queue(session, "Notifications").Push(new TS3NotificationResult("notifyserveredited"));
+                Queue(session, "Notifications").Push(new TS3NotificationResult("notifycliententerview clid=5 ctid=10 client_nickname=Eve"));
+                Queue(session, "Notifications").Push(new TS3NotificationResult("notifytalkstatuschange clid=5 status=1 isreceivedwhisper=0"));
+
+                using (var cancellation = new CancellationTokenSource())
+                {
+                    var task = InvokeTask(service, "ReadNotificationsLoopAsync", cancellation.Token);
+                    var deadline = DateTime.UtcNow.AddSeconds(2);
+                    while (telemetryEvents.Count < 4 && DateTime.UtcNow < deadline)
+                    {
+                        await Task.Delay(5);
+                    }
+                    cancellation.Cancel();
+                    await task;
+                }
+
+                var events = telemetryEvents.ToArray();
+                CollectionAssert.Contains(events, TelemetryChangeType.ServerState);
+                CollectionAssert.Contains(events, TelemetryChangeType.UserList);
+                CollectionAssert.Contains(events, TelemetryChangeType.TalkStatus);
+            }
+        }
+
+        [TestMethod]
+        public void Dispose_WithExistingUsers_RaisesServerStateAndUserCleanupTelemetryNotifications()
+        {
+            var service = new TS3ClientService();
+            SetState(service, "ClientQueryConnected", true);
+            service.Users[7] = new TS3User { ClientId = 7, Nickname = "Alice", IsTalking = true };
+
+            var telemetryEvents = new ConcurrentQueue<TelemetryChangeType>();
+            service.TelemetryChanged += (sender, args) => telemetryEvents.Enqueue(args.Changes);
+
+            service.Dispose();
+
+            var events = telemetryEvents.ToArray();
+            CollectionAssert.Contains(events, TelemetryChangeType.ServerState);
+            CollectionAssert.Contains(events, TelemetryChangeType.UserList | TelemetryChangeType.TalkStatus);
+        }
+
         private static object Current(TS3ClientService service) => Property(service, "Current");
 
         private static object Property(object instance, string name) => instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(instance, null);

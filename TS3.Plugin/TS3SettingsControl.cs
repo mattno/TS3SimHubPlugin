@@ -169,17 +169,22 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         private void SettingsControlLoaded(object sender, RoutedEventArgs e)
         {
-            _service.StateChanged += ServiceStateChanged;
+            _service.TelemetryChanged += ServiceStateChanged;
             UpdateStatus();
         }
 
         private void SettingsControlUnloaded(object sender, RoutedEventArgs e)
         {
-            _service.StateChanged -= ServiceStateChanged;
+            _service.TelemetryChanged -= ServiceStateChanged;
         }
 
-        private void ServiceStateChanged(object sender, EventArgs e)
+        private void ServiceStateChanged(object sender, TelemetryChangedEventArgs e)
         {
+            if (!e.Changes.HasFlag(TelemetryChangeType.ServerState))
+            {
+                return;
+            }
+
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
             {
                 return;
@@ -222,7 +227,7 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
             else if (_service.Current.Retrying)
             {
                 _statusIcon.Fill = Brushes.Goldenrod;
-                _statusTextBlock.Text = "Waiting for TeamSpeak 3 ClientQuery. Retrying...";
+                _statusTextBlock.Text = "Waiting for TeamSpeak 3 ClientQuery";
             }
             else
             {

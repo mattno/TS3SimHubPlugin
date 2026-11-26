@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net.Sockets;
 
 namespace mattno.plugins.ts3.TeamSpeakIntegration
@@ -65,9 +66,18 @@ namespace mattno.plugins.ts3.TeamSpeakIntegration
 
         public static bool TryGetBool(this Dictionary<string, string> dict, string key, out bool value, bool defaultValue = false)
         {
-            if (dict != null && dict.TryGetValue(key, out var strVal) && bool.TryParse(strVal, out value))
+            if (dict != null && dict.TryGetValue(key, out var strVal))
             {
-                return true;
+                if (int.TryParse(strVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
+                {
+                    value = intVal == 1;
+                    return true;
+                }
+
+                if (bool.TryParse(strVal, out value))
+                {
+                    return true;
+                }
             }
             value = defaultValue;
             return false;
