@@ -1,7 +1,18 @@
 {
-  "DashboardDebugManager": {},
+  "DashboardDebugManager": {
+    "_dashSettingsStores": {
+    },
+    "WindowPositionSettings": {
+      "IsFullScreen": false,
+      "Position": "260,260,340,360",
+      "TopMost": false,
+      "AllowTransparency": true,
+      "CloseOnMonitorLoss": false,
+      "NoWindowActivate": false
+    }
+  },
   "Version": 2,
-  "Id": "8f4b2c91-6e3a-4b19-9d54-1c7e8a20b5f3",
+  "Id": "7d814e5e-8b13-4cf0-9f06-ee9ba46276a3",
   "BaseHeight": 360,
   "BaseWidth": 340,
   "BackgroundColor": "#FF000000",
@@ -11,7 +22,7 @@
       "Name": "Main",
       "InGameScreen": true,
       "IdleScreen": true,
-      "PitScreen": false,
+      "PitScreen": true,
       "ScreenId": "3d7e4a12-90c1-4f88-a5b2-71c9d03e4b21",
       "AllowOverlays": true,
       "IsForegroundLayer": false,
@@ -31,16 +42,11 @@
           "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.Layer, SimHub.Plugins",
           "Group": true,
           "Repetitions": 0,
-          "Name": "HeaderCard",
-          "Visible": true,
-          "BlinkPhasisInverted": false,
-          "RenderingSkip": 10,
-          "MinimumRefreshIntervalMS": 100.0,
           "Childrens": [
             {
               "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
               "IsRectangleItem": true,
-              "BackgroundColor": "#D814161C",
+              "BackgroundColor": "#A4181B22",
               "BorderStyle": {
                 "BorderColor": "#FF2C313D",
                 "BorderTop": 1,
@@ -84,8 +90,7 @@
                     "Interpreter": 1,
                     "Expression": "if (!$prop('TS3SimHubPlugin.ClientQueryConnected')) return '#FFE74C3C';\nif (!$prop('TS3SimHubPlugin.ClientQueryAuthenticated')) return '#FFE67E22';\nif ($prop('TS3SimHubPlugin.VirtualServer')) return '#FF2ECC71';\nreturn '#FFF1C40F';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "FillColor"
+                  "Mode": 2
                 },
                 "EllipseColor": {
                   "Formula": {
@@ -93,8 +98,7 @@
                     "Interpreter": 1,
                     "Expression": "if (!$prop('TS3SimHubPlugin.ClientQueryConnected')) return '#FFE74C3C';\nif (!$prop('TS3SimHubPlugin.ClientQueryAuthenticated')) return '#FFE67E22';\nif ($prop('TS3SimHubPlugin.VirtualServer')) return '#FF2ECC71';\nreturn '#FFF1C40F';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "EllipseColor"
+                  "Mode": 2
                 }
               }
             },
@@ -103,12 +107,12 @@
               "IsTextItem": true,
               "Font": "Segoe UI",
               "FontWeight": "Bold",
+              "TextWrapping": 0,
               "FontSize": 13.0,
               "Text": "Waiting for TeamSpeak 3...",
               "TextColor": "#FFFFFFFF",
               "HorizontalAlignment": 0,
               "VerticalAlignment": 1,
-              "TextWrapping": 0,
               "BackgroundColor": "#00FFFFFF",
               "Height": 22.0,
               "Left": 34.0,
@@ -126,8 +130,7 @@
                     "Interpreter": 1,
                     "Expression": "if (!$prop('TS3SimHubPlugin.ClientQueryConnected')) {\n  var ep = $prop('TS3SimHubPlugin.ClientQueryEndpoint');\n  return ep ? 'TS3 Waiting (' + ep + ')' : 'TS3 Disconnected';\n}\nif (!$prop('TS3SimHubPlugin.ClientQueryAuthenticated')) {\n  return 'TS3 Auth Failed (Check API Key)';\n}\nvar srv = $prop('TS3SimHubPlugin.VirtualServer');\nreturn srv ? srv : 'TS3 Connected (No Server)';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Text"
+                  "Mode": 2
                 },
                 "TextColor": {
                   "Formula": {
@@ -135,8 +138,7 @@
                     "Interpreter": 1,
                     "Expression": "if (!$prop('TS3SimHubPlugin.ClientQueryConnected')) return '#FFFF8A80';\nif (!$prop('TS3SimHubPlugin.ClientQueryAuthenticated')) return '#FFE67E22';\nif ($prop('TS3SimHubPlugin.VirtualServer')) return '#FFFFFFFF';\nreturn '#FFF1C40F';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "TextColor"
+                  "Mode": 2
                 }
               }
             },
@@ -145,12 +147,12 @@
               "IsTextItem": true,
               "Font": "Segoe UI",
               "FontWeight": "SemiBold",
+              "TextWrapping": 0,
               "FontSize": 12.0,
               "Text": "Not in a channel",
               "TextColor": "#FF7A828E",
               "HorizontalAlignment": 0,
               "VerticalAlignment": 1,
-              "TextWrapping": 0,
               "BackgroundColor": "#00FFFFFF",
               "Height": 22.0,
               "Left": 34.0,
@@ -168,8 +170,7 @@
                     "Interpreter": 1,
                     "Expression": "var ch = $prop('TS3SimHubPlugin.ChannelName');\nreturn ch ? ch : 'Not in a channel';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Text"
+                  "Mode": 2
                 },
                 "TextColor": {
                   "Formula": {
@@ -177,27 +178,26 @@
                     "Interpreter": 1,
                     "Expression": "return $prop('TS3SimHubPlugin.ChannelName') ? '#FF7FDBFF' : '#FF7A828E';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "TextColor"
+                  "Mode": 2
                 }
               }
             }
-          ]
+          ],
+          "Visible": true,
+          "BlinkPhasisInverted": false,
+          "Name": "HeaderCard",
+          "RenderingSkip": 10,
+          "MinimumRefreshIntervalMS": 100.0
         },
         {
           "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.Layer, SimHub.Plugins",
           "Group": true,
           "Repetitions": 0,
-          "Name": "CommsCard",
-          "Visible": true,
-          "BlinkPhasisInverted": false,
-          "RenderingSkip": 4,
-          "MinimumRefreshIntervalMS": 40.0,
           "Childrens": [
             {
               "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
               "IsRectangleItem": true,
-              "BackgroundColor": "#D412151C",
+              "BackgroundColor": "#A4181B22",
               "BorderStyle": {
                 "BorderColor": "#FF2A303C",
                 "BorderTop": 1,
@@ -215,8 +215,7 @@
                       "Interpreter": 1,
                       "Expression": "if ($prop('TS3SimHubPlugin.ActiveWhispers')) return '#FFFF6B6B';\nif ($prop('TS3SimHubPlugin.ActiveSpeakers')) return '#FF2ECC71';\nreturn '#FF2A303C';"
                     },
-                    "Mode": 2,
-                    "TargetPropertyName": "BorderColor"
+                    "Mode": 2
                   }
                 }
               },
@@ -278,8 +277,7 @@
                     "Interpreter": 1,
                     "Expression": "return Boolean($prop('TS3SimHubPlugin.ActiveWhispers'));"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Visible"
+                  "Mode": 2
                 }
               }
             },
@@ -288,12 +286,12 @@
               "IsTextItem": true,
               "Font": "Segoe UI",
               "FontWeight": "Bold",
+              "TextWrapping": 2,
               "FontSize": 15.0,
               "Text": "",
               "TextColor": "#FF7FDBFF",
               "HorizontalAlignment": 0,
               "VerticalAlignment": 0,
-              "TextWrapping": 2,
               "BackgroundColor": "#00FFFFFF",
               "Height": 66.0,
               "Left": 14.0,
@@ -309,8 +307,7 @@
                   "Formula": {
                     "Expression": "[TS3SimHubPlugin.ActiveSpeakers]"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Text"
+                  "Mode": 2
                 }
               }
             },
@@ -319,12 +316,12 @@
               "IsTextItem": true,
               "Font": "Segoe UI",
               "FontWeight": "Bold",
+              "TextWrapping": 2,
               "FontSize": 13.0,
               "Text": "",
               "TextColor": "#FFFF8A80",
               "HorizontalAlignment": 0,
               "VerticalAlignment": 0,
-              "TextWrapping": 2,
               "BackgroundColor": "#00FFFFFF",
               "Height": 36.0,
               "Left": 14.0,
@@ -340,8 +337,7 @@
                   "Formula": {
                     "Expression": "[TS3SimHubPlugin.ActiveWhispers]"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Text"
+                  "Mode": 2
                 },
                 "Visible": {
                   "Formula": {
@@ -349,27 +345,26 @@
                     "Interpreter": 1,
                     "Expression": "return Boolean($prop('TS3SimHubPlugin.ActiveWhispers'));"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Visible"
+                  "Mode": 2
                 }
               }
             }
-          ]
+          ],
+          "Visible": true,
+          "BlinkPhasisInverted": false,
+          "Name": "CommsCard",
+          "RenderingSkip": 4,
+          "MinimumRefreshIntervalMS": 40.0
         },
         {
           "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.Layer, SimHub.Plugins",
           "Group": true,
           "Repetitions": 0,
-          "Name": "ChannelUsersCard",
-          "Visible": true,
-          "BlinkPhasisInverted": false,
-          "RenderingSkip": 20,
-          "MinimumRefreshIntervalMS": 200.0,
           "Childrens": [
             {
               "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
               "IsRectangleItem": true,
-              "BackgroundColor": "#BA12151C",
+              "BackgroundColor": "#A4181B22",
               "BorderStyle": {
                 "BorderColor": "#FF242933",
                 "BorderTop": 1,
@@ -416,13 +411,12 @@
               "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.TextItem, SimHub.Plugins",
               "IsTextItem": true,
               "Font": "Segoe UI",
-              "FontWeight": "Normal",
+              "TextWrapping": 2,
               "FontSize": 11.5,
               "Text": "",
               "TextColor": "#FFD0D7DE",
               "HorizontalAlignment": 0,
               "VerticalAlignment": 0,
-              "TextWrapping": 2,
               "BackgroundColor": "#00FFFFFF",
               "Height": 53.0,
               "Left": 14.0,
@@ -438,38 +432,28 @@
                   "Formula": {
                     "JSExt": 0,
                     "Interpreter": 1,
-                    "Expression": "var users = $prop('TS3SimHubPlugin.ChannelUsers');\nreturn users ? users.split('\\n').join(', ') : '';"
+                    "Expression": "var users = $prop('TS3SimHubPlugin.ChannelUsers');\nreturn users ? users.split('\\n').join(' ◆ ') : '';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Text"
+                  "Mode": 2
                 }
               }
             }
-          ]
+          ],
+          "Visible": true,
+          "BlinkPhasisInverted": false,
+          "Name": "ChannelUsersCard",
+          "RenderingSkip": 20,
+          "MinimumRefreshIntervalMS": 200.0
         },
         {
           "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.Layer, SimHub.Plugins",
           "Group": true,
           "Repetitions": 0,
-          "Name": "AlertToast",
-          "Visible": false,
-          "BlinkPhasisInverted": false,
-          "RenderingSkip": 10,
-          "MinimumRefreshIntervalMS": 100.0,
-          "Bindings": {
-            "Visible": {
-              "Formula": {
-                "Expression": "[TS3SimHubPlugin.IsUserAlertActive]"
-              },
-              "Mode": 2,
-              "TargetPropertyName": "Visible"
-            }
-          },
           "Childrens": [
             {
               "$type": "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
               "IsRectangleItem": true,
-              "BackgroundColor": "#EC181B22",
+              "BackgroundColor": "#A4181B22",
               "BorderStyle": {
                 "BorderColor": "#FF2ECC71",
                 "BorderTop": 2,
@@ -487,8 +471,7 @@
                       "Interpreter": 1,
                       "Expression": "return $prop('TS3SimHubPlugin.LastUserAlertType') === 'JOIN' ? '#FF2ECC71' : '#FFE74C3C';"
                     },
-                    "Mode": 2,
-                    "TargetPropertyName": "BorderColor"
+                    "Mode": 2
                   }
                 }
               },
@@ -527,8 +510,7 @@
                   "Formula": {
                     "Expression": "[TS3SimHubPlugin.LastUserAlertType]"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Text"
+                  "Mode": 2
                 },
                 "TextColor": {
                   "Formula": {
@@ -536,8 +518,7 @@
                     "Interpreter": 1,
                     "Expression": "return $prop('TS3SimHubPlugin.LastUserAlertType') === 'JOIN' ? '#FF2ECC71' : '#FFE74C3C';"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "TextColor"
+                  "Mode": 2
                 }
               }
             },
@@ -546,12 +527,12 @@
               "IsTextItem": true,
               "Font": "Segoe UI",
               "FontWeight": "Bold",
+              "TextWrapping": 0,
               "FontSize": 12.5,
               "Text": "Driver joined",
               "TextColor": "#FFFFFFFF",
               "HorizontalAlignment": 0,
               "VerticalAlignment": 1,
-              "TextWrapping": 0,
               "BackgroundColor": "#00FFFFFF",
               "Height": 26.0,
               "Left": 64.0,
@@ -567,12 +548,24 @@
                   "Formula": {
                     "Expression": "[TS3SimHubPlugin.LastUserAlertText]"
                   },
-                  "Mode": 2,
-                  "TargetPropertyName": "Text"
+                  "Mode": 2
                 }
               }
             }
-          ]
+          ],
+          "Visible": false,
+          "BlinkPhasisInverted": false,
+          "Name": "AlertToast",
+          "RenderingSkip": 10,
+          "MinimumRefreshIntervalMS": 100.0,
+          "Bindings": {
+            "Visible": {
+              "Formula": {
+                "Expression": "[TS3SimHubPlugin.IsUserAlertActive]"
+              },
+              "Mode": 2
+            }
+          }
         }
       ],
       "MinimumRefreshIntervalMS": 0.0
@@ -586,8 +579,14 @@
   "BackgroundOpacity": 100.0,
   "ShowBoundingRectangles": false,
   "GridSize": 10,
-  "Images": [],
+  "Images": [
+  ],
   "Metadata": {
+    "SettingsBuilder": {
+      "Settings": [
+      ],
+      "IsEditMode": false
+    },
     "ScreenCount": 1.0,
     "InGameScreensIndexs": [
       0
@@ -600,8 +599,11 @@
     "OverlaySizeWarning": false,
     "MetadataVersion": 2.0,
     "EnableOnDashboardMessaging": false,
-    "PitScreensIndexs": [],
-    "SimHubVersion": "9.13.5",
+    "PitScreensIndexs": [
+      0
+    ],
+    "PreferredTouchMode": 0,
+    "SimHubVersion": "9.13.8",
     "Category": "TeamSpeak 3",
     "Title": "TS3 Comms Overlay",
     "Description": "Compact TeamSpeak 3 overlay showing connection status, channel, active speakers, whispers, channel users, and join/leave alerts.",
@@ -615,5 +617,6 @@
   "EnableClickThroughOverlay": true,
   "EnableOnDashboardMessaging": false,
   "UseStrictJSIsolation": false,
+  "AccurateWebBrushes": false,
   "UseStrictJSIsolationWarning": true
 }
