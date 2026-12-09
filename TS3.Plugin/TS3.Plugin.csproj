@@ -53,7 +53,7 @@
   </ItemGroup>
 
   <Target Name="PackageOverlay" AfterTargets="Build" Condition="Exists('$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay')">
-    <RemoveDir Directories="$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay\.vshistory" ContinueOnError="true" />
+    <RemoveDir Condition="Exists('$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay\.vshistory')" Directories="$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay\.vshistory" ContinueOnError="true" />
     <ZipDirectory
       SourceDirectory="$(MSBuildProjectDirectory)\..\DashTemplates"
       DestinationFile="$(TargetDir)TS3.Comms.Overlay.simhubdash"
