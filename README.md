@@ -75,6 +75,37 @@ Common overlay patterns include:
 
 ---
 
+## Companion TS3 Comms Overlay
+
+The repository includes a ready-to-import Dash Studio overlay at:
+
+`DashTemplates/TS3 Comms Overlay/TS3 Comms Overlay.djson`
+
+The overlay is a compact `340 × 360` TeamSpeak 3 panel that displays:
+
+- ClientQuery connection and authentication status.
+- The active virtual server and current channel.
+- Channel users, active speakers, and incoming whispers.
+- Temporary join and leave alerts.
+
+### Installing the overlay
+
+1. Install and enable the TeamSpeak 3 plugin in SimHub.
+2. Configure and verify the ClientQuery endpoint and API key as described above.
+3. Open **Dash Studio** in SimHub and use its dashboard import option to import `TS3 Comms Overlay.djson`.
+4. Save the imported dashboard and enable it as an overlay in the Dash Studio or overlay settings.
+5. Start TeamSpeak 3, join a server and channel, and confirm that the panel is populated.
+
+The overlay is optional; it does not change the plugin configuration or create a separate TeamSpeak connection. It reads the `TS3SimHubPlugin` properties documented below, so the plugin must be connected and authenticated for live server and channel data to appear.
+
+### Customizing the overlay
+
+After importing, use Dash Studio to reposition or resize the panel and adjust its visibility, colors, fonts, or bindings. The connection indicator and status text are already bound to `ClientQueryConnected`, `ClientQueryAuthenticated`, `ClientQueryEndpoint`, and `VirtualServer`. The channel and activity sections use `ChannelName`, `ChannelUsers`, `ActiveSpeakers`, and `ActiveWhispers`; the alert banner uses `IsUserAlertActive` and `LastUserAlertText`.
+
+Keep the original `.djson` file as a backup before making substantial changes. Re-importing the file creates a fresh copy of the bundled layout.
+
+---
+
 ## Exposed Properties
 
 The plugin registers the following properties under the `TS3SimHubPlugin` category in SimHub:
