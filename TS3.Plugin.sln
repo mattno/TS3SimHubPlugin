@@ -10,6 +10,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		.gitattributes = .gitattributes
 		.gitignore = .gitignore
 		Directory.Build.props = Directory.Build.props
+		LICENSE = LICENSE
 		README.md = README.md
 	EndProjectSection
 EndProject
@@ -21,6 +22,14 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "workflows", "workflows", "{
 	EndProjectSection
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TS3.Plugin.Tests", "TS3.Plugin.Tests\TS3.Plugin.Tests.csproj", "{B6124E00-3BAA-4D99-BE05-A0ABB64455EE}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "DashTemplates", "DashTemplates", "{C90C1171-73BE-4300-BF1F-23CC4BDB9BAB}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "TS3 Comms Overlay", "TS3 Comms Overlay", "{3D2CD8EA-5C09-4E94-91B7-7F2E83842C26}"
+	ProjectSection(SolutionItems) = preProject
+		DashTemplates\TS3 Comms Overlay\TS3 Comms Overlay.djson = DashTemplates\TS3 Comms Overlay\TS3 Comms Overlay.djson
+		DashTemplates\TS3 Comms Overlay\TS3 Comms Overlay.djson.metadata = DashTemplates\TS3 Comms Overlay\TS3 Comms Overlay.djson.metadata
+	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -63,6 +72,7 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{02EA681E-C7D8-13C7-8484-4AC65E1B71E8} = {8EC462FD-D22E-90A8-E5CE-7E832BA40C5D}
 		{1E0E6015-3486-4490-9A09-AD94C489FA73} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
+		{3D2CD8EA-5C09-4E94-91B7-7F2E83842C26} = {C90C1171-73BE-4300-BF1F-23CC4BDB9BAB}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {1D9FCB89-B78F-4243-8CDA-63BB56CEF210}

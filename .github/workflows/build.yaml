@@ -72,7 +72,9 @@ jobs:
       with:
         tag_name: ${{ steps.tag_version.outputs.new_tag }}
         name: Release ${{ steps.tag_version.outputs.new_tag }}
-        files: TS3.Plugin/bin/Release/net48/TS3.Plugin.dll
+        files: |
+          TS3.Plugin/bin/Release/net48/TS3.Plugin.dll
+          TS3.Plugin/bin/Release/net48/TS3.Comms.Overlay.simhubdash
         body: |
           Automatic build for version ${{ steps.tag_version.outputs.new_tag }}
 
@@ -83,4 +85,6 @@ jobs:
       with:
         # Falls back to SHA if no new_tag is generated (like in PRs)
         name: SimHub-Plugin-${{ steps.tag_version.outputs.new_tag || github.sha }}
-        path: TS3.Plugin/bin/Release/net48/TS3.Plugin.dll
+        path: |
+          TS3.Plugin/bin/Release/net48/TS3.Plugin.dll
+          TS3.Plugin/bin/Release/net48/TS3.Comms.Overlay.simhubdash

@@ -1,0 +1,23 @@
+{
+  "ScreenCount": 1.0,
+  "InGameScreensIndexs": [
+    0
+  ],
+  "IdleScreensIndexs": [
+    0
+  ],
+  "MainPreviewIndex": 0,
+  "IsOverlay": true,
+  "OverlaySizeWarning": false,
+  "MetadataVersion": 2.0,
+  "EnableOnDashboardMessaging": false,
+  "PitScreensIndexs": [],
+  "SimHubVersion": "9.13.5",
+  "Category": "TeamSpeak 3",
+  "Title": "TS3 Comms Overlay",
+  "Description": "Compact TeamSpeak 3 overlay showing connection status, channel, active speakers, whispers, channel users, and join/leave alerts.",
+  "Author": "mattno",
+  "Width": 340.0,
+  "Height": 360.0,
+  "DashboardVersion": "1.0.0"
+}

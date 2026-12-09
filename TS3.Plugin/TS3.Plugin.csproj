@@ -52,8 +52,16 @@
     </None>
   </ItemGroup>
 
+  <Target Name="PackageOverlay" AfterTargets="Build" Condition="Exists('$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay')">
+    <ZipDirectory
+      SourceDirectory="$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay"
+      DestinationFile="$(TargetDir)TS3.Comms.Overlay.simhubdash"
+      Overwrite="true" />
+  </Target>
+
   <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(GITHUB_ACTIONS)' != 'true' And '$(SIMHUB_INSTALL_PATH)' != '' And Exists('$(SIMHUB_INSTALL_PATH)')">
     <Exec Command="XCOPY /Y /R &quot;$(TargetDir)$(TargetName)*&quot; &quot;$(SIMHUB_INSTALL_PATH)&quot;" />
+    <Exec Command="XCOPY /Y /I /S &quot;$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay\*&quot; &quot;$(SIMHUB_INSTALL_PATH)DashTemplates\TS3 Comms Overlay\&quot;" Condition="Exists('$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay')" />
   </Target>
 
 </Project>
