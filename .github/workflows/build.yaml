@@ -5,7 +5,13 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
-  workflow_dispatch: # This adds the manual "Play" button in GitHub
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Optional exact version; leave empty for an automatic patch bump"
+        required: false
+        default: ""
+        type: string
 
 # Permissions are required for Release and Artifact creation
 permissions:
@@ -23,17 +29,41 @@ jobs:
       with:
         fetch-depth: 0 # Fetch full history for versioning
 
-    # 1. Determine Version (Only on Main)
+    # 1. Determine Version
     - name: Bump version and push tag
       id: tag_version
       if: |
-        github.event_name == 'workflow_dispatch' || 
-        (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
+        (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) ||
+        (github.event_name == 'workflow_dispatch' && inputs.release_version == '')
       uses: mathieudutour/github-tag-action@v6.2
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         initial_version: 1.0.0
         default_bump: patch
+
+    - name: Select release version
+      id: release_version
+      if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+      shell: pwsh
+      run: |
+        $version = "${{ inputs.release_version }}"
+        if ($version -notmatch '^\d+\.\d+\.\d+$') {
+          throw "release_version must have the form major.minor.patch, for example 1.0.0"
+        }
+        "version=$version" >> $env:GITHUB_OUTPUT
+        "tag=$version" >> $env:GITHUB_OUTPUT
+
+    - name: Select automatically bumped version
+      id: automatic_version
+      if: |
+        (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) ||
+        (github.event_name == 'workflow_dispatch' && inputs.release_version == '')
+      shell: pwsh
+      run: |
+        $tag = "${{ steps.tag_version.outputs.new_tag }}"
+        $version = $tag.TrimStart('v')
+        "version=$version" >> $env:GITHUB_OUTPUT
+        "tag=$tag" >> $env:GITHUB_OUTPUT
 
     # 2. Update Directory.Build.props (Only on Main)
     # This ensures the DLL metadata matches the GitHub Release version
@@ -43,10 +73,9 @@ jobs:
         (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
       shell: pwsh
       run: |
-        $newVer = "${{ steps.tag_version.outputs.new_version }}"
+        $newVer = "${{ steps.release_version.outputs.version || steps.automatic_version.outputs.version }}"
         $propsPath = "Directory.Build.props"
         $content = Get-Content $propsPath
-        # Regex looks for <Version>1.2.3</Version> and replaces the middle bit
         $content = $content -replace '<Version>.*</Version>', "<Version>$newVer</Version>"
         Set-Content $propsPath $content
         Write-Host "Updated $propsPath to version $newVer"
@@ -70,13 +99,13 @@ jobs:
         (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: ${{ steps.tag_version.outputs.new_tag }}
-        name: Release ${{ steps.tag_version.outputs.new_tag }}
+        tag_name: ${{ steps.release_version.outputs.tag || steps.automatic_version.outputs.tag }}
+        name: Release ${{ steps.release_version.outputs.tag || steps.automatic_version.outputs.tag }}
         files: |
           TS3.Plugin/bin/Release/net48/TS3.Plugin.dll
           TS3.Plugin/bin/Release/net48/TS3.Comms.Overlay.simhubdash
         body: |
-          Automatic build for version ${{ steps.tag_version.outputs.new_tag }}
+          Release ${{ steps.release_version.outputs.tag || steps.automatic_version.outputs.tag }}
 
     - name: Upload Artifact
       # Only runs if the build actually passed
@@ -84,7 +113,7 @@ jobs:
       uses: actions/upload-artifact@v6
       with:
         # Falls back to SHA if no new_tag is generated (like in PRs)
-        name: SimHub-Plugin-${{ steps.tag_version.outputs.new_tag || github.sha }}
+        name: SimHub-Plugin-${{ steps.release_version.outputs.tag || steps.automatic_version.outputs.tag || github.sha }}
         path: |
           TS3.Plugin/bin/Release/net48/TS3.Plugin.dll
           TS3.Plugin/bin/Release/net48/TS3.Comms.Overlay.simhubdash
