@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
@@ -53,8 +53,9 @@
   </ItemGroup>
 
   <Target Name="PackageOverlay" AfterTargets="Build" Condition="Exists('$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay')">
+    <RemoveDir Directories="$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay\.vshistory" ContinueOnError="true" />
     <ZipDirectory
-      SourceDirectory="$(MSBuildProjectDirectory)\..\DashTemplates\TS3 Comms Overlay"
+      SourceDirectory="$(MSBuildProjectDirectory)\..\DashTemplates"
       DestinationFile="$(TargetDir)TS3.Comms.Overlay.simhubdash"
       Overwrite="true" />
   </Target>
