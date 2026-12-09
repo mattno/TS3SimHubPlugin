@@ -1,5 +1,7 @@
 # TeamSpeak 3 SimHub Plugin
 
+[![Build and Test](https://github.com/mattno/TS3SimHubPlugin/actions/workflows/build.yaml/badge.svg?branch=main)](https://github.com/mattno/TS3SimHubPlugin/actions/workflows/build.yaml)
+
 A [SimHub](https://www.simhubdash.com/) plugin that integrates with the TeamSpeak 3 desktop client via the **ClientQuery** interface, exposing real-time voice, channel, and active speaker telemetry to SimHub dashboards, overlays, and alert triggers.
 
 ---

@@ -1,4 +1,5 @@
 name: Build SimHub Plugin
+name: Build and Test
 
 on:
   push:
