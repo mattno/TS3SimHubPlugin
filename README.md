@@ -34,10 +34,11 @@ The plugin communicates with the TeamSpeak 3 desktop client through the **Client
 
 ### Release installation
 
-1. Download the release `TS3.Plugin.dll`.
+1. Download `TS3.Plugin.dll` and, if you want the bundled dashboard, `TS3.Comms.Overlay.simhubdash` from the GitHub release.
 2. Copy `TS3.Plugin.dll` into your SimHub installation folder (e.g., `C:\Program Files (x86)\SimHub` or your custom install directory).
 3. Start or restart **SimHub**. If SimHub was running while the DLL was copied, restart it before troubleshooting the connection.
 4. In SimHub, navigate to **Settings** > **Plugins** and enable **TeamSpeak 3**.
+5. To install the bundled dashboard, import `TS3.Comms.Overlay.simhubdash` from **Dash Studio**.
 
 ### Installation from source
 
@@ -79,9 +80,11 @@ Common overlay patterns include:
 
 ## Companion TS3 Comms Overlay
 
-The repository includes a ready-to-import Dash Studio overlay at:
+The repository includes a ready-to-import Dash Studio overlay. Release builds package it as `TS3.Comms.Overlay.simhubdash`; source checkouts contain the underlying dashboard files at:
 
 `DashTemplates/TS3 Comms Overlay/TS3 Comms Overlay.djson`
+
+Download `TS3.Comms.Overlay.simhubdash` from the GitHub release and import it directly in **Dash Studio**. The `.simhubdash` file is optional and is not required for the plugin itself.
 
 The overlay is a compact `340 × 360` TeamSpeak 3 panel that displays:
 
@@ -94,7 +97,7 @@ The overlay is a compact `340 × 360` TeamSpeak 3 panel that displays:
 
 1. Install and enable the TeamSpeak 3 plugin in SimHub.
 2. Configure and verify the ClientQuery endpoint and API key as described above.
-3. Open **Dash Studio** in SimHub and use its dashboard import option to import `TS3 Comms Overlay.djson`.
+3. Download `TS3.Comms.Overlay.simhubdash` from the GitHub release, then open **Dash Studio** in SimHub and use its dashboard import option to import the file.
 4. Save the imported dashboard and enable it as an overlay in the Dash Studio or overlay settings.
 5. Start TeamSpeak 3, join a server and channel, and confirm that the panel is populated.
 
