@@ -19,7 +19,7 @@ jobs:
 
     steps:
     - name: Checkout Code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
       with:
         fetch-depth: 0 # Fetch full history for versioning
 
@@ -52,10 +52,10 @@ jobs:
         Write-Host "Updated $propsPath to version $newVer"
 
     - name: Setup MSBuild
-      uses: microsoft/setup-msbuild@v2
+      uses: microsoft/setup-msbuild@v3
 
     - name: Setup NuGet
-      uses: NuGet/setup-nuget@v1
+      uses: NuGet/setup-nuget@v4
 
     - name: Restore NuGet Packages
       run: nuget restore TS3.Plugin.sln
@@ -81,7 +81,7 @@ jobs:
     - name: Upload Artifact
       # Only runs if the build actually passed
       if: success()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         # Falls back to SHA if no new_tag is generated (like in PRs)
         name: SimHub-Plugin-${{ steps.tag_version.outputs.new_tag || github.sha }}
