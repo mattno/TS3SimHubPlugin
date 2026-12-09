@@ -9,7 +9,7 @@ A [SimHub](https://www.simhubdash.com/) plugin that integrates with the TeamSpea
 - **Real-Time Telemetry**: Detect who is talking or whispering in your channel, see current channel name with client count, and view active server information directly on your dash or stream overlay.
 - **SimHub Properties**: Easy-to-use properties for NCalc expressions, bindings, and dashboard widgets.
 - **SimHub Events**: Native event triggers for notifications, LED flashes, or sound effects when joining/leaving channels or connecting/disconnecting.
-- **In-App Configuration**: Dedicated WPF settings page inside SimHub to configure host, port, and ClientQuery API key.
+- **In-App Configuration**: Dedicated WPF settings page inside SimHub to configure the ClientQuery endpoint and API key.
 
 ---
 
@@ -30,10 +30,16 @@ The plugin communicates with the TeamSpeak 3 desktop client through the **Client
 
 ## Installation
 
-1. Download a release, or build `TS3.Plugin.dll` from source.
+### Release installation
+
+1. Download the release `TS3.Plugin.dll`.
 2. Copy `TS3.Plugin.dll` into your SimHub installation folder (e.g., `C:\Program Files (x86)\SimHub` or your custom install directory).
 3. Start or restart **SimHub**. If SimHub was running while the DLL was copied, restart it before troubleshooting the connection.
-4. In SimHub, navigate to **Settings** > **Plugins** and ensure **TeamSpeak 3** is enabled.
+4. In SimHub, navigate to **Settings** > **Plugins** and enable **TeamSpeak 3**.
+
+### Installation from source
+
+For developer builds, set `SIMHUB_INSTALL_PATH` to the SimHub installation directory and build the solution. The local post-build step copies the generated plugin files to that directory. See [`GettingStarted.txt`](GettingStarted.txt) for the Visual Studio and SimHub debug setup.
 
 ---
 
@@ -41,11 +47,31 @@ The plugin communicates with the TeamSpeak 3 desktop client through the **Client
 
 1. In SimHub, open the **TeamSpeak 3** plugin settings tab.
 2. Enter the connection details:
-    - **ClientQuery host**: `127.0.0.1:25639` (or the host and port of the machine running TS3).
+    - **ClientQuery endpoint**: `127.0.0.1:25639` (or the host and port of the machine running TS3). Use bracketed notation for IPv6, for example `[::1]:25639`.
    - **API key**: Your TeamSpeak 3 ClientQuery API Key.
 3. Click **Save**. The plugin stops the current session, saves the settings, and starts a new connection using the supplied values.
 
 The status indicator in the settings page shows whether the plugin is connected and authenticated. A successful TCP connection does not necessarily mean that the API key was accepted.
+
+---
+
+## Overlay and dashboard usage
+
+The plugin properties are available in SimHub’s property selector under the `TS3SimHubPlugin` category and can be bound to Dash Studio dashboards, stream overlays, text widgets, visibility rules, and NCalc expressions.
+
+Common overlay patterns include:
+
+| Overlay goal | Recommended property or event |
+| :--- | :--- |
+| Show the current server | `VirtualServer` |
+| Show the current channel and client count | `ChannelName` |
+| Show everyone in the channel | `ChannelUsers` |
+| Show users currently talking | `ActiveSpeakers` |
+| Show incoming whispers separately | `ActiveWhispers` |
+| Display a temporary join/leave banner | Bind visibility to `IsUserAlertActive` and text to `LastUserAlertText` |
+| Trigger an alert, sound, or LED | `OnUserJoined` or `OnUserLeft` |
+
+`ChannelUsers`, `ActiveSpeakers`, and `ActiveWhispers` contain newline-separated names and can be used directly in multiline text widgets. The alert properties are active for approximately four seconds after a join or leave event.
 
 ---
 
