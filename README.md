@@ -198,4 +198,4 @@ The test project can be built with the solution, but tests may require the same 
 
 ## License
 
-See the repository license file for the applicable licensing terms.
+This project is released under the [MIT License](LICENSE).
