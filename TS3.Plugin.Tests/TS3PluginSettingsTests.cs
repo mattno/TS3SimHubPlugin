@@ -46,7 +46,7 @@ namespace TS3.Plugin.Tests
                 ApiKey = apiKey
             };
 
-            var exception = Assert.ThrowsException<InvalidOperationException>(() => settings.Validate());
+            var exception = Assert.ThrowsExactly<InvalidOperationException>(() => settings.Validate());
 
             StringAssert.Contains(exception.Message, expectedMessagePart);
         }

@@ -30,7 +30,7 @@ namespace TS3.Plugin.Tests
                 var popTask = queue.PopAsync(cancellation.Token);
                 cancellation.Cancel();
 
-                await Assert.ThrowsExceptionAsync<OperationCanceledException>(async () => await popTask);
+                await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await popTask);
             }
         }
 

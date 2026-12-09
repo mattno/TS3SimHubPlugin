@@ -219,7 +219,7 @@ namespace TS3.Plugin.Tests
                 Assert.IsTrue(service.Users.ContainsKey(bob.ClientId), "User is already in registered.");
                 await InvokeTask(service, "HandleClientMovedAsync",
                     new TS3NotificationResult($"notifyclientmoved clid={bob.ClientId} ctid={myChannelId}"), CancellationToken.None);
-                Assert.IsTrue(events.Count == 0, "No events should be emitted when a user moves to the same channel.");
+                Assert.AreEqual(0, events.Count, "No events should be emitted when a user moves to the same channel.");
                 Assert.IsTrue(service.Users.ContainsKey(bob.ClientId), "User should still be registered.");
 
                 // Simulate an already known user moving out of my channel (should trigger a left event)
