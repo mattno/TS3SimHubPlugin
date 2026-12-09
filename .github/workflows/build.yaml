@@ -92,6 +92,13 @@ jobs:
     - name: Build Solution
       run: msbuild TS3.Plugin.sln /p:Configuration=Release
 
+    - name: Run Tests
+      uses: microsoft/vstest-action@v2
+      with:
+        testAssembly: '**\bin\Release\**\*test*.dll'
+        searchFolder: '${{ github.workspace }}'
+        vsTestVersion: 'latest'
+
     - name: Create GitHub Release
       # Only release if we manually trigger it OR if the commit says [release]
       if: |
