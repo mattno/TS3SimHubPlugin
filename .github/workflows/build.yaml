@@ -80,6 +80,24 @@ jobs:
         Set-Content $propsPath $content
         Write-Host "Updated $propsPath to version $newVer"
 
+    # 3. Fetch SimHub dependencies
+    - name: Checkout SimHub build dependencies
+      uses: actions/checkout@v5
+      with:
+        repository: mattno/TS3SimHubPlugin.Depts
+        token: ${{ secrets.SIMHUB_DEPENDENCIES_TOKEN }}
+        path: simhub-dependencies
+        fetch-depth: 1
+
+    - name: Prepare SimHub build dependencies
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force -Path libs | Out-Null
+        Copy-Item `
+          simhub-dependencies/libs/*.dll `
+          libs/ `
+          -Force
+
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v3
 
