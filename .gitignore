@@ -23,6 +23,10 @@ mono_crash.*
 [Rr]elease/
 [Rr]eleases/
 
+# Private SimHub build dependencies
+/libs/
+/simhub-dependencies/
+
 [Dd]ebug/x64/
 [Dd]ebugPublic/x64/
 [Rr]elease/x64/
